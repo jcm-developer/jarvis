@@ -293,7 +293,7 @@ switching between them is two lines of `wrangler.toml` plus its API key:
 
 ```toml
 LLM_PROVIDER = "openai"
-LLM_MODEL = "gpt-4.1-mini"
+LLM_MODEL = "gpt-6-luna"
 ```
 
 That is what runs in production. It started on NVIDIA NIM for the free tier and had to
@@ -306,6 +306,11 @@ Within OpenAI it started on `gpt-4o-mini` and moved to `gpt-4.1-mini` because th
 one ignored instructions: it duplicated tasks and dated alerts to the following day with
 the rules right in front of it. It is more expensive on paper, but almost everything we
 spend is cached prefix, where the difference drops to 33%.
+
+OpenAI switches `gpt-4.1-mini` off in the API on 14 January 2027, so production now runs
+`gpt-6-luna`, the replacement it names, which is also cheaper. It is a reasoning model:
+the adapter recognises it by name and sends `max_completion_tokens` and
+`reasoning_effort: "none"` instead of `max_tokens` and `temperature`, which it rejects.
 
 Plain `fetch` is used instead of OpenAI's SDK to keep the bundle small. It includes a
 20 s timeout per call —trimmed further by the message's budget—, one retry on 429 and
@@ -663,7 +668,7 @@ Two things it does not do. **An album is several messages** — Telegram sends e
 a media group as its own update, so three photos are three confirmations. And **a photo
 sent "as a file"** lands in `document` and is not read; send it the normal way.
 
-It needs a model that reads images. Production runs `gpt-4.1-mini`, which does; `/ping`
+It needs a model that reads images. Production runs `gpt-6-luna`, which does; `/ping`
 says so on its `fotos:` line, and with a text-only model configured the bot says it cannot
 see photos instead of failing halfway.
 
@@ -912,7 +917,7 @@ model ping and the request as the assistant really sends it— and then says wha
 DIAGNÓSTICO
 
 Base de datos: bien, 0,2 s
-MODELO — openai, gpt-4.1-mini
+MODELO — openai, gpt-6-luna
   Sin nada: bien, 0,5 s
     12 tokens de entrada (sin prompt y sin herramientas).
   Con el prompt: bien, 0,7 s

@@ -61,7 +61,7 @@ export interface Config {
 }
 
 const DEFAULT_MODELS: Record<ProviderName, string> = {
-  openai: 'gpt-4.1-mini',
+  openai: 'gpt-6-luna',
   groq: 'llama-3.3-70b-versatile',
   nvidia: 'meta/llama-3.3-70b-instruct',
 };

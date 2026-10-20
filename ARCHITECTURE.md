@@ -21,7 +21,7 @@ server of our own, and Supabase as the database.
 | Decision | Choice | Why |
 |---|---|---|
 | Cloudflare plan | **Free** | Personal use. Immediate 200 OK plus bounded work in `waitUntil()` (see §11). Migratable to Queues without a redesign. |
-| LLM provider | **OpenAI** (`gpt-4.1-mini`) behind an abstraction layer | It started on NVIDIA NIM for the free tier and that did not survive production: it queued requests and a greeting took 45 s. The layer stays: the reason it exists still holds. |
+| LLM provider | **OpenAI** (`gpt-6-luna`) behind an abstraction layer | It started on NVIDIA NIM for the free tier and that did not survive production: it queued requests and a greeting took 45 s. The layer stays: the reason it exists still holds. |
 | STT | **OpenAI Whisper** (`whisper-1`) | It accepts Telegram's OGG/Opus without conversion and is more accurate in Spanish. Workers AI remains as the free alternative behind an env var. |
 | DB | **Supabase** | Managed Postgres, free tier, REST. |
 | Language | **TypeScript** | Typing in the tool contracts, which is where mistakes hurt most. |
@@ -406,7 +406,7 @@ cannot see photos. The doubt resolves towards the recoverable one.
 
 | `LLM_PROVIDER` | Base URL | Model in use / suggested | Secret |
 |---|---|---|---|
-| `openai` (**in production**) | `https://api.openai.com/v1` | `gpt-4.1-mini` | `OPENAI_API_KEY` |
+| `openai` (**in production**) | `https://api.openai.com/v1` | `gpt-6-luna` | `OPENAI_API_KEY` |
 | `groq` | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | `GROQ_API_KEY` |
 | `nvidia` | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.3-70b-instruct` | `NVIDIA_API_KEY` |
 
@@ -421,8 +421,12 @@ Gemini is left out on purpose: its native API is not compatible and would need a
 adapter of its own.
 
 > **Two checks when changing model.** That it supports function calling, or the whole
-> of phase 2 stops working. And on OpenAI, avoid the "o" reasoning series: it rejects
-> `max_tokens` and `temperature`, which the adapter always sends.
+> of phase 2 stops working. And on OpenAI, that the adapter knows whether it is a
+> reasoning model: those reject `max_tokens` and any non-default `temperature`, and on
+> Chat Completions they only take tools with `reasoning_effort: "none"`. The adapter
+> sends them `max_completion_tokens` and that effort instead, decided by name in
+> [llm/index.ts](src/llm/index.ts) (`gpt-5`, `gpt-6`, the `o` series); a new family
+> outside that list gets the classic parameters and a 400 on the first message.
 
 ### Why NVIDIA NIM was abandoned
 
@@ -583,12 +587,23 @@ The guardrails stay, but the practical conclusion was **changing model**.
 |---|---|---|---|
 | `gpt-4o-mini` | $0.15/M | $0.075/M | $0.60/M |
 | `gpt-4.1-mini` | $0.40/M | $0.10/M | $1.60/M |
+| `gpt-6-luna` | $0.10/M | $0.01/M | $0.50/M |
 
 List price is 2.7 times higher; in practice, far less. Our load is ~97% input tokens
 and most of it is the stable prefix —prompt and tool schemas—, which is billed at the
 cached rate: there the difference is 33%. Output is 30-60 tokens per reply and does
 not move the needle. At personal-use volume the jump is a few euros a month, and
 changing it is two lines of `wrangler.toml`.
+
+**Then OpenAI retired it.** On 2026-10-14 it announced that `gpt-4o`, `gpt-4o-mini`,
+`gpt-4.1` and `gpt-4.1-mini` stop answering in the API on 2027-01-14, with
+`gpt-6-luna` as the named replacement, and production moved to it straight away rather
+than in the last week. It is cheaper on every line —$0.10/M input, $0.01/M cached,
+$0.50/M output— but it is a reasoning model, which is why the adapter learnt a second
+set of parameters (§6). Effort goes to `none`: it is the only level that accepts tools
+on Chat Completions, and thinking before a thirty-word reply would spend the time budget
+on nothing. Whether it follows the date and title rules as well as `gpt-4.1-mini` is
+only measurable in production; the guardrails above do not depend on it.
 
 ### The system prompt
 
@@ -701,7 +716,7 @@ NVIDIA_API_KEY            # optional, only with LLM_PROVIDER = "nvidia"
 
 # Vars (wrangler.toml) — OVERWRITTEN on every deploy
 LLM_PROVIDER = "openai"
-LLM_MODEL    = "gpt-4.1-mini"
+LLM_MODEL    = "gpt-6-luna"
 STT_PROVIDER = "openai"       # or "workers-ai" (free, inside Cloudflare)
 STT_MODEL    = "whisper-1"
 STT_LANGUAGE = "es"           # pinning it is more accurate than autodetecting

@@ -12,11 +12,6 @@ import { OpenAICompatibleProvider } from './providers/openai-compatible';
  *
  * Gemini is left out on purpose: its native API is not compatible and would need its
  * own adapter. It will be added if the need shows up.
- *
- * ⚠️ When picking an OpenAI model: the reasoning ones (the o series) reject
- * `max_tokens` (they expect `max_completion_tokens`) and do not accept `temperature`.
- * The adapter sends both parameters, so stay in the gpt-4o / gpt-4.1 family unless it
- * gets adapted first.
  */
 const ENDPOINTS = {
   openai: {
@@ -48,15 +43,30 @@ export function isProviderName(value: string): value is ProviderName {
  * "algo ha fallado por dentro". Guessing the other way costs one sentence saying it
  * cannot see photos. Only the second one is recoverable, so the doubt resolves there.
  *
- * The OpenAI entry covers `gpt-4o`, `gpt-4.1` and `gpt-5` with their `-mini` variants,
+ * The OpenAI entry covers `gpt-4o`, `gpt-4.1`, `gpt-5` and `gpt-6` with their variants,
  * which is where production lives. On Groq and NVIDIA vision is the exception rather
  * than the rule, so only the families that announce it are listed.
  */
 const VISION_MODELS: Record<ProviderName, RegExp> = {
-  openai: /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/,
+  openai: /^(gpt-4o|gpt-4\.1|gpt-5|gpt-6|o3|o4)/,
   groq: /vision|llama-4|scout|maverick/,
   nvidia: /vision|llama-4|vila|neva/,
 };
+
+/**
+ * Which models take OpenAI's reasoning parameters instead of the classic ones.
+ *
+ * By name for the same reason as vision: the 400 for a wrong parameter comes back on the
+ * first message, not at deploy time. Groq and NVIDIA keep the classic contract even for
+ * their reasoning models, which emit `<think>` instead.
+ */
+const REASONING_MODELS: Partial<Record<ProviderName, RegExp>> = {
+  openai: /^(gpt-5|gpt-6|o\d)/,
+};
+
+function isReasoning(config: Config): boolean {
+  return REASONING_MODELS[config.llmProvider]?.test(config.llmModel.trim().toLowerCase()) ?? false;
+}
 
 /**
  * Whether the configured model can be sent a photo.
@@ -91,5 +101,6 @@ export function createProvider(env: Env, config: Config): LLMProvider {
     apiKey,
     model: config.llmModel,
     supportsImages: seesImages(config),
+    reasoning: isReasoning(config),
   });
 }

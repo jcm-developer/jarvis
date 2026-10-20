@@ -59,6 +59,8 @@ export interface OpenAICompatibleOptions {
   timeoutMs?: number;
   /** Decided in `llm/index.ts` from the model's name. Off unless it is known to see. */
   supportsImages?: boolean;
+  /** Decided in `llm/index.ts` from the model's name, like `supportsImages`. */
+  reasoning?: boolean;
 }
 
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -75,11 +77,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
   private readonly temperature: number;
   private readonly maxTokens: number;
   private readonly timeoutMs: number;
+  private readonly reasoning: boolean;
 
   constructor(options: OpenAICompatibleOptions) {
     this.name = options.name;
     this.model = options.model;
     this.supportsImages = options.supportsImages ?? false;
+    this.reasoning = options.reasoning ?? false;
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.apiKey = options.apiKey;
     this.temperature = options.temperature ?? 0.6;
@@ -94,11 +98,17 @@ export class OpenAICompatibleProvider implements LLMProvider {
     tools?: ToolSchema[],
     options?: ChatOptions,
   ): Promise<LLMResponse> {
+    const maxTokens = options?.maxTokens ?? this.maxTokens;
     const body: Record<string, unknown> = {
       model: this.model,
       messages: messages.map(toWireMessage),
-      temperature: this.temperature,
-      max_tokens: options?.maxTokens ?? this.maxTokens,
+      // Reasoning models answer 400 to `max_tokens` and to any temperature but the
+      // default. Effort goes to 'none' because on Chat Completions that is the only
+      // level at which they accept tools, and because thinking would spend the time
+      // budget and output tokens on replies of thirty words.
+      ...(this.reasoning
+        ? { max_completion_tokens: maxTokens, reasoning_effort: 'none' }
+        : { temperature: this.temperature, max_tokens: maxTokens }),
       stream: false,
     };
 

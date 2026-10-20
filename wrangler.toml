@@ -68,14 +68,19 @@ LOG_LEVEL = "info"
 # paper ($0.40 per million input against $0.15) but barely so on what we actually
 # spend: the cached prefix is $0.10 against $0.075, and it is most of the load.
 #
+# gpt-4.1-mini is switched off in the API on 2027-01-14 (notice of 2026-10-14), so
+# production moved to gpt-6-luna, the replacement OpenAI names. It is a reasoning
+# model: the adapter detects it by name and sends it the parameters it accepts.
+#
 # Alternatives already supported:
 #   LLM_PROVIDER = "groq"    LLM_MODEL = "llama-3.3-70b-versatile"   (free, very fast)
 #   LLM_PROVIDER = "nvidia"  LLM_MODEL = "meta/llama-3.3-70b-instruct"
 #
 # Careful when changing model: it must support tool calling or the whole of phase 2
-# stops working. And on OpenAI, avoid the "o" (reasoning) series: it rejects max_tokens.
+# stops working. And on OpenAI, a reasoning model outside the names in
+# src/llm/index.ts gets the classic parameters and answers 400.
 LLM_PROVIDER = "openai"
-LLM_MODEL = "gpt-4.1-mini"
+LLM_MODEL = "gpt-6-luna"
 
 # History messages dragged along as context. Tool rows count too (call + result), so
 # 30 is about 10-12 real turns.
