@@ -3,6 +3,7 @@ import type { Db } from '../db/client';
 import type { Deadline } from '../lib/deadline';
 import type { Channel, Env } from '../types';
 
+/** Everything a tool handler gets besides its arguments: who, where, and with what. */
 export interface ToolContext {
   userId: string;
   conversationId: string;
@@ -17,7 +18,7 @@ export interface ToolContext {
    * Which channel the turn came in on.
    *
    * A tool reads it for the same reason `available` does: what makes sense to offer
-   * changes with the surface. Nothing else in the context does — `userId` and
+   * changes with the surface. Nothing else in the context does: `userId` and
    * `conversationId` are deliberately the same on both.
    */
   channel: Channel;
@@ -37,7 +38,8 @@ export interface ToolContext {
   config: Config;
   /**
    * The message's time budget. A tool that goes over the network asks here for its
-   * cap instead of setting its own, which is what already cost us a phase (§11).
+   * cap instead of setting its own, which is what already cost us a phase (see
+   * docs/operations.md).
    */
   deadline: Deadline;
   /**
@@ -50,8 +52,10 @@ export interface ToolContext {
   userMessage: string;
 }
 
+/** What a handler hands back to the model: the data, or an error it can correct. */
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
+/** A tool as the agent sees it: the schema sent to the model plus how to run it. */
 export interface ToolDefinition {
   name: string;
   /** The model picks the tool by reading this. Being explicit beats being brief. */
@@ -77,8 +81,8 @@ export interface ToolDefinition {
    *
    * Arrived with search_web, the first tool whose provider is optional: without the
    * key the prompt goes back to saying it cannot search, and sending the schema anyway
-   * would leave the model reading a contradiction —a tool it has just been told it does
-   * not have. It is a function of the env and not of a provider instance, because
+   * would leave the model reading a contradiction (a tool it has just been told it does
+   * not have). It is a function of the env and not of a provider instance, because
    * asking must not require the key to exist.
    *
    * It also gets the channel, which arrived with `send_to_telegram`: passing the text of
@@ -114,8 +118,18 @@ export interface ToolDefinition {
  * as the result, so it corrects itself on the next iteration.
  * ------------------------------------------------------------------ */
 
+/** Bad arguments from the model; the agent returns the message to it as the tool result. */
 export class ToolValidationError extends Error {}
 
+/**
+ * Reads a mandatory, non-empty text argument.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the argument to read.
+ * @param [maxLength=500] - The longest text accepted after trimming.
+ * @return The trimmed text.
+ * @throws ToolValidationError When the field is missing, not text, blank or too long.
+ */
 export function requireString(
   args: Record<string, unknown>,
   field: string,
@@ -132,6 +146,15 @@ export function requireString(
   return trimmed;
 }
 
+/**
+ * Reads an optional text argument, cutting it to size instead of rejecting it.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the argument to read.
+ * @param [maxLength=2000] - The length the trimmed text is truncated to.
+ * @return The trimmed text, or null when absent or empty.
+ * @throws ToolValidationError When the field is present but not text.
+ */
 export function optionalString(
   args: Record<string, unknown>,
   field: string,
@@ -145,12 +168,29 @@ export function optionalString(
   return value.trim().slice(0, maxLength);
 }
 
+/**
+ * Reads an optional flag, accepting `"true"` as well as `true`.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the argument to read.
+ * @return True only when the model explicitly set it; anything else is false.
+ */
 export function optionalBoolean(args: Record<string, unknown>, field: string): boolean {
   const value = args[field];
   // Models send booleans as text just as readily as they send them as bools.
   return value === true || value === 'true';
 }
 
+/**
+ * Reads an optional integer argument within a range.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the argument to read.
+ * @param min - The smallest value accepted.
+ * @param max - The largest value accepted.
+ * @return The number, or null when absent.
+ * @throws ToolValidationError When the value is not a number or falls outside the range.
+ */
 export function optionalInt(
   args: Record<string, unknown>,
   field: string,
@@ -172,7 +212,14 @@ export function optionalInt(
   return parsed;
 }
 
-/** Accepts ISO 8601 and returns normalised ISO, or null when absent. */
+/**
+ * Reads an optional ISO 8601 date and normalises it.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the argument to read.
+ * @return The date as a UTC ISO string, or null when absent or empty.
+ * @throws ToolValidationError When the value is not text or not a valid date.
+ */
 export function optionalIsoDate(args: Record<string, unknown>, field: string): string | null {
   const value = args[field];
   if (value === undefined || value === null || value === '') return null;

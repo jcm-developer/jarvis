@@ -1,5 +1,5 @@
 /**
- * Constant-time comparison of two secrets.
+ * Compares two secrets in constant time.
  *
  * It lived in `telegram/guard.ts` and the voice channel needs exactly the same check on
  * its own bearer token. Copying it would have been four lines; the reason not to is that
@@ -8,6 +8,10 @@
  *
  * The length does leak, and that is acceptable: both tokens are fixed-length secrets we
  * generate ourselves.
+ *
+ * @param a - The secret received on the request.
+ * @param b - The expected secret from the environment.
+ * @return True when both strings encode to the same bytes.
  */
 export function timingSafeEqual(a: string, b: string): boolean {
   const encoder = new TextEncoder();

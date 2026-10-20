@@ -1,11 +1,11 @@
 import type { TelegramPhotoSize } from '../types';
 
 /**
- * Which of Telegram's versions of a photo gets downloaded.
+ * @fileoverview Which of Telegram's versions of a photo gets downloaded.
  *
  * Telegram does the compressing for us: one `sendPhoto` arrives as several sizes, from a
  * 90 px thumbnail to the compressed original, and every one of them has its own
- * `file_id`. Taking the last of the array —the biggest— is the obvious move and the
+ * `file_id`. Taking the last of the array (the biggest) is the obvious move and the
  * wrong one: it is the slowest to download, the most expensive to send to the model,
  * and past a certain point it adds nothing, because what we are reading is the text on
  * a letter or a poster, not the grain of the paper.
@@ -35,11 +35,15 @@ export const MAX_PHOTO_EDGE = 1280;
 export const MAX_PHOTO_BYTES = 700 * 1024;
 
 /**
- * The version to download, or null when the message carries nothing usable.
+ * Returns the version of a photo to download.
  *
  * The array is re-sorted instead of trusted: it does come ordered from smallest to
  * largest, but nothing in the API guarantees it and the whole point of this function is
  * to not depend on the order being what we assume.
+ *
+ * @param sizes - The `photo` array of the message, one entry per size Telegram produced.
+ * @return The biggest version under both caps, the smallest one when none fits, or null
+ *     when the message carries nothing usable.
  */
 export function pickPhotoSize(sizes: TelegramPhotoSize[]): TelegramPhotoSize | null {
   const usable = sizes.filter((size) => typeof size.file_id === 'string' && size.file_id !== '');
@@ -50,13 +54,15 @@ export function pickPhotoSize(sizes: TelegramPhotoSize[]): TelegramPhotoSize | n
     (size) => longestEdge(size) <= MAX_PHOTO_EDGE && (size.file_size ?? 0) <= MAX_PHOTO_BYTES,
   );
 
-  // When none fits —a message carrying only the original, or sizes with no dimensions—
+  // When none fits (a message carrying only the original, or sizes with no dimensions)
   // the smallest goes, not nothing: a photo the model can barely read still beats
   // telling the user their photo is unusable.
   return fits[fits.length - 1] ?? ordered[0]!;
 }
 
 /**
+ * MIME type of every photo Telegram delivers.
+ *
  * Telegram compresses photos to JPEG and does not say so in the update: `photo` carries
  * no `mime_type` the way `voice` does. Hardcoded here rather than guessed at the call
  * site, because it is a fact about the API and not about this photo.

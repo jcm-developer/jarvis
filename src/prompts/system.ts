@@ -1,6 +1,7 @@
 import { isoLocal, localNow, localTomorrow } from '../lib/localtime';
 import type { Channel } from '../types';
 
+/** One long-term memory as it is injected into the prompt: a key and its value. */
 export interface MemoryFact {
   key: string;
   value: string;
@@ -12,6 +13,7 @@ export interface ProjectFact {
   description: string | null;
 }
 
+/** Everything the system prompt is built from: stable flags first, volatile data after. */
 export interface SystemPromptInput {
   timezone: string;
   now: Date;
@@ -22,7 +24,7 @@ export interface SystemPromptInput {
    * They are injected for the same reason memories are and not fetched like books: what
    * this domain exists to fix is the model not knowing that "el de la web" is a thing
    * with a name, and a tool it does not know to call does not fix it. The links and the
-   * notes stay behind `list_projects` — those are asked for, this is assumed.
+   * notes stay behind `list_projects`: those are asked for, this is assumed.
    */
   projects?: ProjectFact[];
   /**
@@ -49,18 +51,18 @@ export interface SystemPromptInput {
    *
    * Third flag of the same family, and it exists for the reason phase 14 made obvious:
    * shipping a capability means rewriting a rule that had been true until that day. The
-   * list of limits said flatly that it could not search the internet —and it was that
-   * line that stopped the model offering to— so with search on, the line has to go, and
+   * list of limits said flatly that it could not search the internet (and it was that
+   * line that stopped the model offering to), so with search on, the line has to go, and
    * with search off it has to come back. Constant for a given deployment, so it does not
    * break the prefix cache.
    */
   canSearchWeb?: boolean;
   /**
-   * Which surface the conversation is on. 'telegram' by default.
+   * Which surface the conversation is on; 'telegram' by default.
    *
    * The odd one out of this family: the other three are constant for a deployment, this
    * one alternates message by message, so it does break the prefix cache when he moves
-   * from the phone to the page. It is worth it and it is not really avoidable — the first
+   * from the phone to the page. It is worth it and it is not really avoidable: the first
    * line of the prompt says where the conversation is happening, and on the voice page
    * that line was simply false. What it cost was not a wrong nuance: asked to pass
    * something over Telegram, the model answered that they were already there, which from
@@ -73,7 +75,7 @@ export interface SystemPromptInput {
 }
 
 /**
- * Personality and business rules.
+ * Builds the system prompt: personality and business rules, then the volatile context.
  *
  * The tools are NOT described here: they travel as JSON Schema in the request's `tools`
  * field. Describing them in prose as well would duplicate the source of truth and the two
@@ -81,6 +83,17 @@ export interface SystemPromptInput {
  *
  * The prompt's text stays in Spanish: it is what shapes how the bot sounds in the chat,
  * so it is product, not code.
+ *
+ * @param input - The prompt's inputs.
+ * @param input.timezone - The user's IANA time zone, for the current date and time.
+ * @param input.now - The current instant.
+ * @param [input.memories=[]] - Long-term memories to inject.
+ * @param [input.projects=[]] - Active projects to inject, name and one line each.
+ * @param [input.canSeeImages=false] - Whether the model reads images.
+ * @param [input.eventAlertMinutes=0] - Notice the cron gives before appointments; 0 is off.
+ * @param [input.canSearchWeb=false] - Whether a search provider is configured.
+ * @param [input.channel='telegram'] - Which surface the conversation is on.
+ * @return The full system prompt, in Spanish.
  */
 export function buildSystemPrompt({
   timezone,
@@ -97,7 +110,7 @@ export function buildSystemPrompt({
   //
   // OpenAI automatically caches the common prefix of consecutive requests and charges
   // half for that part. The prefix is cut at the first character that differs, so the
-  // date and time —which change every minute— have to go last: placed at the top they
+  // date and time (which change every minute) have to go last: placed at the top they
   // would invalidate the whole prompt on every message.
   //
   // Our load is ~97% input tokens, so this is not a minor detail.
@@ -287,8 +300,8 @@ export function buildSystemPrompt({
     '',
     // The reading log is two jobs and only one of them is the tool's: writing the book
     // down is a call, recommending is not. The rules are here and not in the schema
-    // because what they govern is the ANSWER —how many, argued from what, and above all
-    // reading the shelf first— and none of that is an argument of anything.
+    // because what they govern is the ANSWER (how many, argued from what, and above all
+    // reading the shelf first), and none of that is an argument of anything.
     'Libros:',
     '- Cuando cuente que ha leído algo, apúntalo con log_book sin que te lo pida, y ponle',
     '  tú los temas. Si además lo valora o dice qué le pareció, va en la misma llamada:',
@@ -397,8 +410,8 @@ export function buildSystemPrompt({
   }
 
   // Right next to the memories and for the same reason: it is what he takes for granted
-  // that you know. Only the name and the line —the links are a tool call away, and thirty
-  // urls on every message is the mistake §11 is about.
+  // that you know. Only the name and the line: the links are a tool call away, and thirty
+  // urls on every message is the mistake docs/operations.md is about.
   if (projects.length > 0) {
     sections.push(
       '',
@@ -442,6 +455,13 @@ export function buildSystemPrompt({
   return sections.join('\n');
 }
 
+/**
+ * Formats a date in Spanish, long form, in the given time zone.
+ *
+ * @param date - The instant to format.
+ * @param timezone - The IANA time zone to show it in.
+ * @return The formatted date, or the UTC ISO string when the time zone is invalid.
+ */
 function formatDateTime(date: Date, timezone: string): string {
   try {
     return new Intl.DateTimeFormat('es-ES', {

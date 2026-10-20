@@ -11,7 +11,7 @@ import type {
 import { CalendarError } from './provider';
 
 /**
- * Google Calendar over its REST API, with plain `fetch`.
+ * @fileoverview Google Calendar over its REST API, with plain `fetch`.
  *
  * No `googleapis`: the SDK drags half of Node into the Worker bundle, and out of the
  * whole API we use four calls.
@@ -28,20 +28,34 @@ const MIN_REQUEST_MS = 1_500;
 /**
  * What was being attempted when Google said no.
  *
- * A 404 means two different things depending on the operation —the calendar is not
- * shared, or the event does not exist— and sending the user to check the wrong secret
+ * A 404 means two different things depending on the operation (the calendar is not
+ * shared, or the event does not exist), and sending the user to check the wrong secret
  * costs an afternoon. It already happened to us.
  */
 type Operation = 'calendar' | 'event';
 
+/** A `CalendarClient` over one Google calendar shared with the service account. */
 export class GoogleCalendar implements CalendarClient {
   readonly name = 'google';
 
+  /**
+   * Binds the client to one calendar.
+   *
+   * @param env - The Worker environment, for the service account and the token cache.
+   * @param calendarId - The shared calendar's id, never "primary".
+   */
   constructor(
     private readonly env: Env,
     private readonly calendarId: string,
   ) {}
 
+  /**
+   * Creates an event in the calendar.
+   *
+   * @param input - The event, already resolved by the code.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The new event's id and link.
+   */
   async createEvent(input: CalendarEventInput, timeoutMs: number): Promise<CalendarEvent> {
     const created = await this.call<Record<string, unknown>>(
       { method: 'POST', path: '', body: toGoogleEvent(input), operation: 'calendar' },
@@ -50,6 +64,13 @@ export class GoogleCalendar implements CalendarClient {
     return toEvent(created);
   }
 
+  /**
+   * Lists the events in a range, with series expanded into occurrences.
+   *
+   * @param search - The range and the maximum number of events.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The events in start order, cancelled ones left out.
+   */
   async listEvents(search: CalendarSearch, timeoutMs: number): Promise<CalendarEventSummary[]> {
     const params = new URLSearchParams({
       timeMin: search.from,
@@ -60,8 +81,8 @@ export class GoogleCalendar implements CalendarClient {
       singleEvents: 'true',
       orderBy: 'startTime',
       maxResults: String(search.limit),
-      // A text search reads months of events, and the description —which can be a whole
-      // pasted email— is most of the weight. Parsing it would spend the 10 ms of CPU the
+      // A text search reads months of events, and the description (which can be a whole
+      // pasted email) is most of the weight. Parsing it would spend the 10 ms of CPU the
       // free plan gives on text nobody reads.
       fields: 'items(id,status,summary,location,start,end,colorId,recurringEventId,htmlLink)',
     });
@@ -77,6 +98,13 @@ export class GoogleCalendar implements CalendarClient {
       .filter((event): event is CalendarEventSummary => event !== null);
   }
 
+  /**
+   * Reads one event by id.
+   *
+   * @param eventId - Google's id, of an occurrence or of a series.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The event, or null when Google answers 404 or 410.
+   */
   async getEvent(eventId: string, timeoutMs: number): Promise<CalendarEventSummary | null> {
     try {
       const raw = await this.call<Record<string, unknown>>(
@@ -94,6 +122,14 @@ export class GoogleCalendar implements CalendarClient {
     }
   }
 
+  /**
+   * Changes only the fields present in the patch, with a `PATCH` request.
+   *
+   * @param eventId - Google's id, of an occurrence or of a series.
+   * @param patch - The fields to change; absent ones are left alone.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The updated event's id and link.
+   */
   async updateEvent(
     eventId: string,
     patch: CalendarEventPatch,
@@ -111,6 +147,12 @@ export class GoogleCalendar implements CalendarClient {
     return toEvent(updated);
   }
 
+  /**
+   * Deletes an event.
+   *
+   * @param eventId - Google's id, of an occurrence or of a series.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   */
   async deleteEvent(eventId: string, timeoutMs: number): Promise<void> {
     await this.call<null>(
       { method: 'DELETE', path: `/${encodeURIComponent(eventId)}`, body: null, operation: 'event' },
@@ -118,6 +160,17 @@ export class GoogleCalendar implements CalendarClient {
     );
   }
 
+  /**
+   * Authenticates and sends one request to the calendar's events endpoint.
+   *
+   * @param request - What to send.
+   * @param request.method - The HTTP method.
+   * @param request.path - Appended to `/events`: empty, `/<id>` or a query string.
+   * @param request.body - The JSON body, or null for none.
+   * @param request.operation - What a 404 means here, for the error message.
+   * @param timeoutMs - Total budget, shared between authentication and the request.
+   * @return The parsed JSON body, or null when Google returns no body.
+   */
   private async call<T>(
     request: {
       method: string;
@@ -128,8 +181,8 @@ export class GoogleCalendar implements CalendarClient {
     timeoutMs: number,
   ): Promise<T> {
     // Authentication and request share a single budget instead of each having its own.
-    // That is the lesson from the audio path (§10): two steps honouring their individual
-    // caps blow the combined one without anybody noticing.
+    // That is the lesson from the audio path (see docs/domains/inputs.md): two steps
+    // honouring their individual caps blow the combined one without anybody noticing.
     const started = Date.now();
     const token = await getAccessToken(this.env, Math.min(AUTH_MAX_MS, timeoutMs));
     const left = timeoutMs - (Date.now() - started);
@@ -187,6 +240,10 @@ export class GoogleCalendar implements CalendarClient {
  *
  * The message goes back to the model as `{ok:false, error}` and ends up in the chat, so
  * it says what to check without inventing the cause.
+ *
+ * @param status - The HTTP status Google answered with.
+ * @param operation - Whether the request targeted the calendar or one event.
+ * @return A Spanish message saying what to check.
  */
 function explain(status: number, operation: Operation): string {
   if (status === 404 || status === 410) {
@@ -215,11 +272,16 @@ function explain(status: number, operation: Operation): string {
 }
 
 /**
+ * Builds Google's event body from a new event.
+ *
  * All-day events travel with `date` and timed ones with `dateTime`; mixing the two
  * fields is a 400.
  *
  * `timeZone` is sent even when the `dateTime` already carries an offset: it is what
  * Google stores with the event and what decides how it is shown to whoever opens it.
+ *
+ * @param input - The event, already resolved by the code.
+ * @return The JSON body for the insert request.
  */
 function toGoogleEvent(input: CalendarEventInput): Record<string, unknown> {
   const when =
@@ -244,12 +306,15 @@ function toGoogleEvent(input: CalendarEventInput): Record<string, unknown> {
 }
 
 /**
- * Only the fields present in the patch travel.
+ * Builds Google's `PATCH` body, with only the fields present in the patch.
  *
  * A `PATCH` with the whole object would blank out whatever the user set from their
- * phone —the description, the location, the guests— without anyone asking. `undefined`
+ * phone (the description, the location, the guests) without anyone asking. `undefined`
  * means "leave it alone" and `null` means "clear it", which in Google's API is the
  * empty string.
+ *
+ * @param patch - The fields to change.
+ * @return The JSON body for the patch request.
  */
 function toGooglePatch(patch: CalendarEventPatch): Record<string, unknown> {
   const body: Record<string, unknown> = {};
@@ -282,6 +347,12 @@ function toEvent(raw: Record<string, unknown>): CalendarEvent {
   };
 }
 
+/**
+ * Reads one of Google's event objects into a summary.
+ *
+ * @param value - An item from Google's response, not yet trusted.
+ * @return The summary, or null when it has no id or is cancelled.
+ */
 function toSummary(value: unknown): CalendarEventSummary | null {
   if (typeof value !== 'object' || value === null) return null;
   const raw = value as Record<string, unknown>;

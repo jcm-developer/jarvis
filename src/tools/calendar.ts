@@ -72,7 +72,7 @@ const DEFAULT_SEARCH_DAYS = 7;
  * Window of a search by name with no day: a year back, half a year ahead.
  *
  * Back is the long side because that is what a name search with no date is usually
- * about —"the last time I went"—, and what is ahead he mostly already knows.
+ * about ("the last time I went"), and what is ahead he mostly already knows.
  */
 const SEARCH_BACK_DAYS = 365;
 const SEARCH_AHEAD_DAYS = 180;
@@ -111,7 +111,7 @@ const MAX_SPAN_DAYS = 90;
  * Category to Google Calendar colour.
  *
  * The model picks the KIND of appointment; the code picks the colour. The other way
- * round —letting it send a `colorId`— would give us trips in a different colour every
+ * round (letting it send a `colorId`) would give us trips in a different colour every
  * week: there is no way a model stays consistent with a number between 1 and 11 across
  * months of conversations, and a colour is only useful when it is always the same.
  *
@@ -130,6 +130,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 
 const CATEGORIES = Object.keys(CATEGORY_COLORS);
 
+/** Description of the `category` argument, shared by create_event and update_event. */
 const CATEGORY_HINT =
   'Tipo de cita, para que se vea de un color propio en el calendario: ' +
   `${CATEGORIES.join(', ')}. Mándalo cuando esté claro (un viaje, una reunión de ` +
@@ -156,19 +157,20 @@ const RECURRENCE_RULES: Record<string, string> = {
   laborables: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
 };
 
-const FREQUENCIES = [...REPEAT_FREQUENCIES];
-
 /**
- * The same frequency, said out loud, lives in [lib/recurrence.ts](../lib/recurrence.ts).
+ * The frequencies an appointment may repeat with.
  *
- * It moved there with phase 16: the tasks repeat too now, and two lists of frequencies
- * would have drifted apart the first time one of them gained a word. What stays here is
- * the RRULE, which is Google's and only Google's.
+ * The list, and the same frequency said out loud, live in
+ * [lib/recurrence.ts](../lib/recurrence.ts). They moved there with phase 16: the tasks
+ * repeat too now, and two lists of frequencies would have drifted apart the first time one
+ * of them gained a word. What stays here is the RRULE, which is Google's and only Google's.
  */
+const FREQUENCIES = [...REPEAT_FREQUENCIES];
 
 /** What update_event and delete_event act on when the appointment repeats. */
 const SCOPES = ['esta', 'serie'];
 
+/** Description of the `scope` argument, shared by update_event and delete_event. */
 const SCOPE_HINT =
   'Solo para citas que se repiten: "esta" toca únicamente ese día y "serie" todas las ' +
   'repeticiones. Por defecto "esta". Si el usuario no lo ha dejado claro, PREGÚNTASELO ' +
@@ -179,6 +181,9 @@ const SCOPE_HINT =
  *
  * An odd value is not an error worth aborting the appointment over: the event is
  * created without a colour, which is exactly what happened before this existed.
+ *
+ * @param args - The tool arguments, read for `category`.
+ * @return The Google colour id, or null when there is no known category.
  */
 function colorFor(args: Record<string, unknown>): string | null {
   const category = optionalString(args, 'category', 20);
@@ -186,7 +191,12 @@ function colorFor(args: Record<string, unknown>): string | null {
   return CATEGORY_COLORS[category.toLowerCase()] ?? null;
 }
 
-/** The recurrence rule, or null when the appointment happens only once. */
+/**
+ * Translates the `repeats` frequency into Google's recurrence rule.
+ *
+ * @param args - The tool arguments, read for `repeats`.
+ * @return The RRULE list, or null when the appointment happens only once.
+ */
 function recurrenceFor(args: Record<string, unknown>): string[] | null {
   const frequency = optionalString(args, 'repeats', 20);
   if (frequency === null) return null;
@@ -195,11 +205,15 @@ function recurrenceFor(args: Record<string, unknown>): string[] | null {
 }
 
 /**
- * The id to act on: this occurrence's or the whole series'.
+ * Picks the id to act on: this occurrence's or the whole series'.
  *
  * A `delete_event` with an occurrence's id deletes that day only. For "delete my
  * sister's birthday" that leaves the other twenty years in place, and the user would
  * not find out until next year.
+ *
+ * @param event - The appointment as the calendar provider returned it.
+ * @param args - The tool arguments, read for `scope`.
+ * @return The id to send to Google and whether it is the whole series.
  */
 function targetOf(
   event: CalendarEventSummary,
@@ -212,6 +226,7 @@ function targetOf(
   return { id: event.id, wholeSeries: false };
 }
 
+/** Tool result for when the message's budget cannot afford a call to the calendar. */
 export const NO_TIME = {
   ok: false as const,
   error:
@@ -220,7 +235,7 @@ export const NO_TIME = {
 };
 
 /**
- * Appointments turned into busy intervals.
+ * Turns appointments into busy intervals.
  *
  * All-day events do NOT take up time: a birthday or an "I am travelling" fills the day
  * in the calendar without preventing a meeting at eleven. If they blocked, any week
@@ -230,6 +245,9 @@ export const NO_TIME = {
  * Private appointments do take up time even though they arrive with no title: the
  * shared permission we use returns them as an occupied slot, which is exactly the
  * piece of data needed here.
+ *
+ * @param events - The events as the calendar provider returned them.
+ * @return The timed events as intervals; all-day and unparseable ones are left out.
  */
 export function busyIntervals(events: CalendarEventSummary[]): Interval[] {
   return events
@@ -239,11 +257,17 @@ export function busyIntervals(events: CalendarEventSummary[]): Interval[] {
 }
 
 /**
- * The appointments clashing with the slot a new appointment has just taken.
+ * Finds the appointments clashing with the slot a new appointment has just taken.
  *
  * It never throws: a failure here cannot turn into a `create_event` error, because the
  * appointment is already written and telling the model something failed would have it
  * report that to the user as if nothing had been created.
+ *
+ * @param client - The calendar client the appointment was created with.
+ * @param slot - The new appointment's start and end.
+ * @param createdId - The id Google returned for the new appointment, to skip itself.
+ * @param ctx - The tool context, for the deadline.
+ * @return The clashing timed events; empty when there is no room to check or it fails.
  */
 async function overlappingEvents(
   client: CalendarClient,
@@ -283,6 +307,7 @@ async function overlappingEvents(
   }
 }
 
+/** Tool `create_event`: writes an appointment, then warns about any overlap. */
 export const createEvent: ToolDefinition = {
   name: 'create_event',
   description:
@@ -496,7 +521,7 @@ export const createEvent: ToolDefinition = {
     // The overlap is checked AFTER the write, on purpose. The appointment is what the
     // user asked for: it cannot end up unwritten because a courtesy lookup ate the
     // message's budget. If there is no time left or Google fails, it is created anyway
-    // and nothing is said — the other way round, this would be a regression.
+    // and nothing is said; the other way round, this would be a regression.
     //
     // And it warns, it does not block: two things at the same hour is something people
     // do on purpose. Returning {ok:false} would send the model hunting for another
@@ -560,6 +585,10 @@ export const createEvent: ToolDefinition = {
   },
 };
 
+/**
+ * Tool `list_events`: reads appointments by day, by named period or by loose name search,
+ * past or upcoming.
+ */
 export const listEvents: ToolDefinition = {
   name: 'list_events',
   description:
@@ -679,7 +708,7 @@ export const listEvents: ToolDefinition = {
     // Dates he gave and a name that is not in them: the dates are the likelier mistake
     // ("el mes pasado" when it was the one before). Widening here costs one call to
     // Google; leaving it to the model costs one of its three rounds, and it did not
-    // always spend it — it said "no hay" instead.
+    // always spend it: it said "no hay" instead.
     let widened = false;
     const explicit = day !== null || period !== null;
     const empty = searching && explicit && found.events.length === 0;
@@ -744,6 +773,7 @@ export const listEvents: ToolDefinition = {
   },
 };
 
+/** Tool `update_event`: changes fields of an existing appointment or of its series. */
 export const updateEvent: ToolDefinition = {
   name: 'update_event',
   description:
@@ -825,7 +855,7 @@ export const updateEvent: ToolDefinition = {
     if (touchesStart || touchesEnd || wantsSeries) {
       // The event has to be read BEFORE deciding the new time, for two reasons. One:
       // moving the start without touching the end would leave an appointment of absurd
-      // length, and only Google knows the length it had — "move it to Friday" is the
+      // length, and only Google knows the length it had: "move it to Friday" is the
       // same appointment on another day, not an appointment of a different length. And
       // two: if the event is all-day, the day corrector must not be applied, because
       // there is no time to correct against.
@@ -887,6 +917,7 @@ export const updateEvent: ToolDefinition = {
   },
 };
 
+/** Tool `delete_event`: removes an appointment, one occurrence or the whole series. */
 export const deleteEvent: ToolDefinition = {
   name: 'delete_event',
   description:
@@ -976,6 +1007,12 @@ export const deleteEvent: ToolDefinition = {
  *
  * Three cases: the start moves with no duration given (the old one is preserved), the
  * duration changes without moving the start, and all-day events (the day moves).
+ *
+ * @param current - The appointment as it is now in Google.
+ * @param newStart - The new start as ISO 8601, or null when only the end changes.
+ * @param args - The tool arguments, read for `duration_minutes` and `end_at`.
+ * @param ctx - The tool context, for the time zone.
+ * @return The time fields to patch, or an error for the model.
  */
 function applyNewTimes(
   current: CalendarEventSummary,
@@ -1041,6 +1078,17 @@ function applyNewTimes(
   return { ok: true, patch: { startAt: startIso, endAt: endIso } };
 }
 
+/**
+ * Logs an update and builds the result the model words the reply from.
+ *
+ * @param eventId - The id that was updated (occurrence or series).
+ * @param patch - The fields that were sent to Google.
+ * @param before - The appointment as it was, or null when it was not read.
+ * @param ctx - The tool context, for the time zone.
+ * @param url - The link Google returned for the event, if any.
+ * @param wholeSeries - Whether the change applied to every repetition.
+ * @return The tool result, with a note on what part of a series changed.
+ */
 function report(
   eventId: string,
   patch: CalendarEventPatch,
@@ -1086,6 +1134,13 @@ function report(
   };
 }
 
+/**
+ * Shapes an appointment for the model, with the date already in words.
+ *
+ * @param event - The appointment as the calendar provider returned it.
+ * @param timezone - The user's IANA time zone.
+ * @return The fields the model sees for one appointment.
+ */
 function describe(event: CalendarEventSummary, timezone: string): Record<string, unknown> {
   return {
     id: event.id,
@@ -1103,7 +1158,13 @@ function describe(event: CalendarEventSummary, timezone: string): Record<string,
   };
 }
 
-/** When an event starts, as an instant. An all-day one counts from its local noon. */
+/**
+ * Returns when an event starts, as an instant. An all-day one counts from its local noon.
+ *
+ * @param event - The appointment as the calendar provider returned it.
+ * @param timezone - The user's IANA time zone.
+ * @return Epoch milliseconds, or 0 when the event has no start.
+ */
 function startOf(event: CalendarEventSummary, timezone: string): number {
   if (event.startAt !== null) return Date.parse(event.startAt);
   if (event.startDate !== null) {
@@ -1117,9 +1178,16 @@ function distanceFrom(now: Date, event: CalendarEventSummary, timezone: string):
 }
 
 /**
+ * Words a range of days in Spanish, with the year only when it is needed.
+ *
  * 'del 1 al 31 de agosto' is not needed; 'del 26 de septiembre de 2025 al 25 de marzo de
  * 2027' is. The year goes in only when the range crosses one, which a year-long search
  * always does and where "del 26 de septiembre al 25 de marzo" reads backwards.
+ *
+ * @param first - The first instant of the range.
+ * @param last - The last instant included in the range.
+ * @param timezone - The user's IANA time zone.
+ * @return The range as 'del ... al ...'.
  */
 function rangePhrase(first: Date, last: Date, timezone: string): string {
   const yearOf = (instant: Date) => localNow(instant, timezone).date.slice(0, 4);
@@ -1132,7 +1200,12 @@ function rangePhrase(first: Date, last: Date, timezone: string): string {
   );
 }
 
-/** The window of a search by name with no dates: a year back, half a year ahead. */
+/**
+ * Returns the window of a search by name with no dates: a year back, half a year ahead.
+ *
+ * @param now - The current instant.
+ * @return The range to read from Google.
+ */
 function searchWindow(now: Date): { from: Date; to: Date } {
   return {
     from: new Date(now.getTime() - SEARCH_BACK_DAYS * DAY_MS),
@@ -1141,14 +1214,19 @@ function searchWindow(now: Date): { from: Date; to: Date } {
 }
 
 /**
- * The answer to "¿cuándo fue la última vez?", "¿cuándo me toca?" and "¿cada cuánto?",
- * worked out here.
+ * Works out the answer to "¿cuándo fue la última vez?", "¿cuándo me toca?" and
+ * "¿cada cuánto?" here.
  *
  * Each of those is date arithmetic over the list, and handing the list to the model and
  * letting it subtract is what this project stopped doing in phase 1. So the reply carries
- * the last and the next time with how far they are, and —when there are enough past ones
- * and they are regular— the usual gap and when the next would fall. "Sueles ir cada cinco
+ * the last and the next time with how far they are, and (when there are enough past ones
+ * and they are regular) the usual gap and when the next would fall. "Sueles ir cada cinco
  * semanas" is only said when it is true: an irregular list gets no pattern at all.
+ *
+ * @param events - Every appointment that matched the search, before the limit cut.
+ * @param now - The current instant.
+ * @param timezone - The user's IANA time zone.
+ * @return The `last`, `next`, `times`, `pattern` and `due_around` fields that apply.
  */
 function occurrences(
   events: CalendarEventSummary[],
@@ -1194,13 +1272,26 @@ function occurrences(
   return result;
 }
 
-/** '14:00 a 15:30' — names what an appointment clashes with, without repeating the day. */
+/**
+ * Names the hours an appointment takes ('14:00 a 15:30'), without repeating the day.
+ *
+ * @param event - The appointment as the calendar provider returned it.
+ * @param timezone - The user's IANA time zone.
+ * @return The hour range, or the full date when the event has no times.
+ */
 function hoursOf(event: CalendarEventSummary, timezone: string): string {
   if (event.startAt === null || event.endAt === null) return whenOf(event, timezone);
   const from = formatTime(new Date(event.startAt), timezone);
   return `${from} a ${formatTime(new Date(event.endAt), timezone)}`;
 }
 
+/**
+ * Words when an appointment is, the same way in every tool result.
+ *
+ * @param event - The appointment as the calendar provider returned it.
+ * @param timezone - The user's IANA time zone.
+ * @return The day and time, or the day span for all-day events.
+ */
 function whenOf(event: CalendarEventSummary, timezone: string): string {
   if (event.allDay && event.startDate !== null) {
     const first = dayName(event.startDate, timezone);
@@ -1219,9 +1310,15 @@ function whenOf(event: CalendarEventSummary, timezone: string): string {
 }
 
 /**
- * A day in Spanish. With the weekday when it stands alone —"domingo, 23 de agosto"—
- * and without it inside a range, where "del domingo, 23 de agosto al miércoles, 26 de
- * agosto" reads like a form.
+ * Names a day in Spanish.
+ *
+ * With the weekday when it stands alone ("domingo, 23 de agosto"), and without it inside a
+ * range, where "del domingo, 23 de agosto al miércoles, 26 de agosto" reads like a form.
+ *
+ * @param date - The day as 'YYYY-MM-DD'.
+ * @param timezone - The user's IANA time zone.
+ * @param [withWeekday=true] - Whether to lead with the weekday.
+ * @return The day in words, or `date` unchanged when it cannot be parsed.
  */
 function dayName(date: string, timezone: string, withWeekday = true): string {
   const noon = zonedInstant(date, 12, 0, timezone);
@@ -1229,7 +1326,13 @@ function dayName(date: string, timezone: string, withWeekday = true): string {
   return withWeekday ? formatLongDate(noon, timezone) : formatDay(noon, timezone);
 }
 
-/** Days between two 'YYYY-MM-DD' values, or null when either is not a date. */
+/**
+ * Counts the days between two 'YYYY-MM-DD' values.
+ *
+ * @param from - The first date.
+ * @param to - The second date.
+ * @return `to` minus `from` in days, or null when either is not a date.
+ */
 function daysBetween(from: string, to: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
   const start = Date.parse(`${from}T00:00:00Z`);
@@ -1239,11 +1342,16 @@ function daysBetween(from: string, to: string): number | null {
 }
 
 /**
- * The range of local days `list_events` asks for.
+ * Returns the range of local days `list_events` asks for.
  *
  * The end is computed by adding and then asking for local midnight again, not by
  * adding 24 h per day: the two days a year that last 23 and 25 hours would drift, and
  * the window would either swallow an hour of the next day or drop the last one.
+ *
+ * @param day - The first local day as 'YYYY-MM-DD'.
+ * @param days - How many days to cover.
+ * @param timezone - The user's IANA time zone.
+ * @return Local midnight to local midnight, or null when `day` is not a date.
  */
 function localDayRange(day: string, days: number, timezone: string): { from: Date; to: Date } | null {
   const from = zonedInstant(day, 0, 0, timezone);

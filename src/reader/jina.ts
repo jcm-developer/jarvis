@@ -9,8 +9,8 @@ const DEFAULT_MAX_BYTES = 16_000;
  * Reading a page with Jina Reader.
  *
  * It is a URL prefix: `https://r.jina.ai/<url>` comes back as markdown, extraction
- * included. No SDK, no dependency, and the extraction —the part that would otherwise mean
- * parsing HTML inside the Worker— happens on their side.
+ * included. No SDK, no dependency, and the extraction (the part that would otherwise mean
+ * parsing HTML inside the Worker) happens on their side.
  *
  * The key is optional and that is not an oversight: keyless works with a lower rate
  * limit, which for a personal inbox of forwarded links is enough. With a key the limit
@@ -23,8 +23,20 @@ const DEFAULT_MAX_BYTES = 16_000;
 export class JinaReader implements PageReader {
   readonly name = 'jina';
 
+  /**
+   * Builds the client, with or without a key.
+   *
+   * @param [apiKey] - Jina's API key; without it the lower keyless rate limit applies.
+   */
   constructor(private readonly apiKey?: string) {}
 
+  /**
+   * Reads a page through Jina Reader as markdown.
+   *
+   * @param url - The page to read, as the user sent it.
+   * @param [options] - Time cap and byte cap on the extracted text.
+   * @return The title, the text cut to the cap, and whether it was cut.
+   */
   async read(url: string, options?: ReadPageOptions): Promise<ReadPageResult> {
     let response: Response;
     try {
@@ -76,11 +88,14 @@ export class JinaReader implements PageReader {
 }
 
 /**
- * The title out of Jina's own header block.
+ * Extracts the title from Jina's own header block.
  *
  * Its markdown opens with `Title: ...` before the content. Read with a regex rather than
  * a parser: it is one line in a known position, and a dependency for that would be
  * absurd. Falls back to the first markdown heading, then to nothing.
+ *
+ * @param body - Jina's full markdown response.
+ * @return The title, capped at 200 characters, or null when there is none.
  */
 function extractTitle(body: string): string | null {
   const header = /^Title:\s*(.+)$/m.exec(body.slice(0, 500));

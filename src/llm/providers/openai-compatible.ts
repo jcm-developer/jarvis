@@ -11,7 +11,7 @@ import type {
 import { LLMError } from '../provider';
 
 /**
- * Adapter for any API that speaks OpenAI's format.
+ * @fileoverview Adapter for any API that speaks OpenAI's format.
  *
  * NVIDIA NIM, Groq, Together and several others expose exactly this contract, so a
  * single adapter covers them all: only `baseUrl`, the key and the model change. Plain
@@ -49,6 +49,7 @@ interface WireResponse {
   error?: { message?: string };
 }
 
+/** How to reach one OpenAI-compatible endpoint, and the defaults for its calls. */
 export interface OpenAICompatibleOptions {
   name: string;
   baseUrl: string;
@@ -67,6 +68,7 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 2_000;
 
+/** An `LLMProvider` over the Chat Completions API of any OpenAI-compatible service. */
 export class OpenAICompatibleProvider implements LLMProvider {
   readonly name: string;
   readonly model: string;
@@ -79,6 +81,11 @@ export class OpenAICompatibleProvider implements LLMProvider {
   private readonly timeoutMs: number;
   private readonly reasoning: boolean;
 
+  /**
+   * Builds the adapter, filling in the defaults the options leave out.
+   *
+   * @param options - Endpoint, key, model and optional per-call defaults.
+   */
   constructor(options: OpenAICompatibleOptions) {
     this.name = options.name;
     this.model = options.model;
@@ -93,6 +100,14 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.timeoutMs = options.timeoutMs ?? 20_000;
   }
 
+  /**
+   * Sends the conversation to `/chat/completions` and returns the parsed reply.
+   *
+   * @param messages - The conversation so far, system prompt first.
+   * @param [tools] - The tools the model may call; when empty none are offered.
+   * @param [options] - Per-call time cap and output-token cap.
+   * @return The reply with reasoning stripped, its tool calls and the token usage.
+   */
   async chat(
     messages: LLMMessage[],
     tools?: ToolSchema[],
@@ -128,6 +143,13 @@ export class OpenAICompatibleProvider implements LLMProvider {
     return this.parse(response);
   }
 
+  /**
+   * Posts the request, retrying once on network failures and retryable statuses.
+   *
+   * @param body - The Chat Completions payload.
+   * @param timeoutMs - Cap for each attempt, taken from the message's budget.
+   * @return The successful HTTP response.
+   */
   private async request(body: unknown, timeoutMs: number): Promise<Response> {
     let lastError: LLMError | undefined;
 
@@ -274,11 +296,16 @@ function toDataUrl(image: LLMImage): string {
 }
 
 /**
- * In chunks: spreading hundreds of thousands of bytes at once blows the stack.
+ * Encodes a buffer as base64, in chunks.
+ *
+ * In chunks because spreading hundreds of thousands of bytes at once blows the stack.
  *
  * The same shape as in `stt/workers-ai.ts`, and deliberately not shared with it: a
  * five-line helper in a module of its own so two call sites can import it costs more
  * than the duplication, and neither of them is going to change.
+ *
+ * @param buffer - The raw bytes, typically a photo.
+ * @return The standard (not URL-safe) base64 encoding.
  */
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -291,9 +318,14 @@ function toBase64(buffer: ArrayBuffer): string {
 }
 
 /**
+ * Removes the `<think>` blocks some reasoning models put in their reply.
+ *
  * Reasoning models (Nemotron, DeepSeek-R1) emit their chain of thought between
  * <think></think> inside the content itself. The user does not care about it, and
  * without this it would show up in full on Telegram.
+ *
+ * @param content - The reply's text, if any.
+ * @return The text without reasoning, or null when nothing else is left.
  */
 function stripReasoning(content: string | null): string | null {
   if (!content) return content;

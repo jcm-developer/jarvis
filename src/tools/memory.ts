@@ -4,10 +4,11 @@ import type { ToolDefinition, ToolResult } from './types';
 import { optionalString, requireString } from './types';
 
 /**
- * Long-term memory. This is what separates a chatbot from an assistant: the
- * conversation history expires, this does not.
+ * @fileoverview Long-term memory (see docs/domains/memory.md). This is what separates a
+ * chatbot from an assistant: the conversation history expires, this does not.
  */
 
+/** Tool that stores a lasting fact about the user, upserted by its key. */
 export const remember: ToolDefinition = {
   name: 'remember',
   description:
@@ -59,6 +60,7 @@ export const remember: ToolDefinition = {
   },
 };
 
+/** Tool that searches the stored memories for something not already in the context. */
 export const recall: ToolDefinition = {
   name: 'recall',
   description:
@@ -108,7 +110,15 @@ export const recall: ToolDefinition = {
   },
 };
 
-/** Injected into every conversation's context, without spending a tool call. */
+/**
+ * Loads the memories injected into every conversation's context, without spending a tool
+ * call.
+ *
+ * @param db - The database client.
+ * @param userId - The user whose memories to load.
+ * @param [limit=30] - The most memories to inject.
+ * @return The memories, most recently updated first.
+ */
 export async function loadMemories(
   db: import('../db/client').Db,
   userId: string,

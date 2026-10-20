@@ -13,13 +13,13 @@ import type { TelegramClient } from '../telegram/client';
 import type { Env } from '../types';
 
 /**
- * Deferred jobs (phase 17).
+ * @fileoverview Deferred jobs (phase 17).
  *
  * This runs LAST in the tick, and that order is the design rather than an accident.
- * Reminders and appointment alerts are time-critical to the minute —an appointment
- * announced late is not an appointment announced (§12)— while a job is the only thing in
- * this project nobody is waiting on. So it takes whatever budget is left over and leaves
- * the rest for the next tick, five minutes later.
+ * Reminders and appointment alerts are time-critical to the minute (an appointment
+ * announced late is not an appointment announced; see docs/domains/cron.md), while a job
+ * is the only thing in this project nobody is waiting on. So it takes whatever budget is
+ * left over and leaves the rest for the next tick, five minutes later.
  *
  * It is also the first cron job that calls the model. Until now the tick composed every
  * message in code, on purpose: zero tokens, nothing to invent, and no dependency on the
@@ -54,6 +54,7 @@ const MAX_PER_TICK = 2;
 /** Cap on the extracted text handed to the model. Bytes, because tokens follow bytes. */
 const MAX_PAGE_BYTES = 16_000;
 
+/** Everything one user's job run needs from the cron tick. */
 export interface JobRunDeps {
   env: Env;
   config: Config;
@@ -64,7 +65,12 @@ export interface JobRunDeps {
   deadline: Deadline;
 }
 
-/** Returns how many jobs were finished, dead ones included: both end the promise. */
+/**
+ * Claims and runs the user's due deferred jobs, one at a time, while the budget allows.
+ *
+ * @param deps - The tick's clients, config, target user, current time and budget.
+ * @return How many jobs were finished, dead ones included: both end the promise.
+ */
 export async function runDueJobs(deps: JobRunDeps): Promise<number> {
   const { db, target, now, deadline } = deps;
 
@@ -77,8 +83,8 @@ export async function runDueJobs(deps: JobRunDeps): Promise<number> {
   let handled = 0;
   // One at a time, re-checking the budget before each claim. The batch version of this
   // had a real bug: `attempts` is spent at claim time (see db/jobs.ts), so a job that got
-  // claimed and then skipped for lack of tick burned a try without ever being attempted
-  // —three unlucky ticks and it was dead having never been fetched. Claiming only what
+  // claimed and then skipped for lack of tick burned a try without ever being attempted:
+  // three unlucky ticks and it was dead having never been fetched. Claiming only what
   // there is room to run removes the case instead of compensating for it.
   for (let taken = 0; taken < MAX_PER_TICK; taken++) {
     if (!deadline.hasRoomFor(MIN_ROOM_MS)) break;
@@ -98,7 +104,12 @@ export async function runDueJobs(deps: JobRunDeps): Promise<number> {
   return handled;
 }
 
-/** One job, dispatched by kind. New kinds land here and nowhere else. */
+/**
+ * Runs one job, dispatched by kind. New kinds land here and nowhere else.
+ *
+ * @param job - The claimed job.
+ * @param deps - The tick's dependencies.
+ */
 async function runJob(job: JobRow, deps: JobRunDeps): Promise<void> {
   switch (job.kind) {
     case 'read_url':
@@ -106,6 +117,15 @@ async function runJob(job: JobRow, deps: JobRunDeps): Promise<void> {
   }
 }
 
+/**
+ * Reads a page, summarises it with the model and sends the summary to the user.
+ *
+ * @param job - The claimed `read_url` job; its payload carries the url and an optional
+ *     question.
+ * @param deps - The tick's dependencies.
+ * @throws ReaderError When the payload has no url or the page cannot be read.
+ * @throws LLMError When the model fails or returns an empty summary.
+ */
 async function runReadUrl(job: JobRow, deps: JobRunDeps): Promise<void> {
   const { env, config, db, telegram, target, deadline } = deps;
 
@@ -143,12 +163,19 @@ async function runReadUrl(job: JobRow, deps: JobRunDeps): Promise<void> {
 }
 
 /**
- * The summary itself.
+ * Asks the model for the page's summary.
  *
  * The prompt is short and almost entirely about what NOT to do, because the failure mode
  * here is not a bad summary: it is a confident one about a page it only half read. Hence
- * the truncation being stated in words —a model that does not know the text is cut will
- * fill in the ending— and hence the instruction to say when the answer is not in there.
+ * the truncation being stated in words (a model that does not know the text is cut will
+ * fill in the ending) and hence the instruction to say when the answer is not in there.
+ *
+ * @param page - The extracted text and whether it was cut short.
+ * @param question - What the user wanted to know, or null for a general summary.
+ * @param url - The page's address, shown to the model for context.
+ * @param deps - The tick's dependencies; uses the env, config and budget.
+ * @return The summary text.
+ * @throws LLMError When the call fails or the summary comes back empty.
  */
 async function summarise(
   page: { text: string; truncated: boolean },
@@ -194,19 +221,32 @@ async function summarise(
   return summary;
 }
 
-/** The message as it lands in the chat. The url goes last so it can be tapped. */
+/**
+ * Builds the message as it lands in the chat. The url goes last so it can be tapped.
+ *
+ * @param summary - The model's summary.
+ * @param title - The page title, or null when the reader found none.
+ * @param url - The page's address.
+ * @return The plain-text message ready to send.
+ */
 function buildMessage(summary: string, title: string | null, url: string): string {
   const opener = title ? `Ya he leído ${title}.` : 'Ya he leído el enlace.';
   return [opener, '', summary, '', url].join('\n');
 }
 
 /**
- * A failed job, and whether the promise is now closed.
+ * Records a failed job, tells the user when it is dead, and reports whether the promise is
+ * now closed.
  *
  * The message only goes out when the job is DEAD. A retry still has ticks left, and
  * announcing every attempt would turn one link into three messages saying nothing. But
  * when it gives up the user has to be told: they were promised a summary, and silence
  * here is the whole failure mode this table exists to prevent.
+ *
+ * @param job - The job that failed.
+ * @param error - What it failed with; decides whether another tick may retry it.
+ * @param deps - The tick's dependencies.
+ * @return True when the job is dead and the user was told (or telling them was tried).
  */
 async function reportFailure(job: JobRow, error: unknown, deps: JobRunDeps): Promise<boolean> {
   const { db, telegram, target, now } = deps;
@@ -221,7 +261,7 @@ async function reportFailure(job: JobRow, error: unknown, deps: JobRunDeps): Pro
           : String(error);
 
   // Only what another tick could plausibly fix gets another tick. The reader knows which
-  // of its own failures those are; anything else —an LLM hiccup, a bug of ours— is given
+  // of its own failures those are; anything else (an LLM hiccup, a bug of ours) is given
   // the benefit of the doubt.
   const retryable = error instanceof ReaderError ? error.retryable : true;
 

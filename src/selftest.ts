@@ -8,18 +8,18 @@ import { toolSchemas } from './tools/registry';
 import type { Env } from './types';
 
 /**
- * `/test`: what is slow, measured instead of guessed.
+ * @fileoverview `/test`: what is slow, measured instead of guessed.
  *
  * It exists because of a real morning. Four messages in a row came back with "el modelo ha
  * tardado demasiado" and there was no way, from the chat, to tell a slow provider from a
- * request of ours that had grown too big — the answer had to be dug out of `wrangler tail`
+ * request of ours that had grown too big; the answer had to be dug out of `wrangler tail`
  * and a token count done by hand.
  *
  * Two rules make it useful precisely when everything else is broken:
  *
  * - **The report is composed in code.** No model call decides what it says, so it answers
  *   when the model is exactly the thing that is failing. Same reason the cron's messages
- *   are written in code (§12).
+ *   are written in code (see docs/domains/cron.md).
  * - **It measures the two model calls separately.** A bare ping and then the request as the
  *   assistant really sends it, prompt and tool schemas included. The gap between the two is
  *   the diagnosis: both slow means the provider is slow, and only the second one slow means
@@ -53,6 +53,7 @@ const SLOW_MS = 6_000;
  */
 const MAX_ANSWER_TOKENS = 16;
 
+/** Everything `/test` needs to probe the database and the model. */
 export interface SelfTestDeps {
   env: Env;
   config: Config;
@@ -61,6 +62,12 @@ export interface SelfTestDeps {
   timezone: string;
 }
 
+/**
+ * Runs the `/test` diagnostic and composes its report.
+ *
+ * @param deps - The environment, config, database client, time budget and user time zone.
+ * @return The plain-text report to send back over Telegram.
+ */
 export async function runSelfTest(deps: SelfTestDeps): Promise<string> {
   const { env, config, deadline } = deps;
   const started = Date.now();
@@ -108,6 +115,7 @@ interface StepResult {
   details: string[];
 }
 
+/** A step's result plus how long it took and, when it did not succeed, why. */
 interface Measurement {
   ms: number;
   /** Lines shown under the verdict. Empty when there is nothing to add. */
@@ -125,7 +133,14 @@ function notRun(reason: string): Measurement {
   return { ms: 0, details: [], notRun: reason };
 }
 
-/** One step, its stopwatch, and its excuse when there was no room for it. */
+/**
+ * Runs one step with its stopwatch, or records its excuse when there was no room for it.
+ *
+ * @param maxMs - The step's own cap, further limited by what the deadline has left.
+ * @param deps - The shared dependencies; only the deadline is read here.
+ * @param step - The probe, called with the budget it may spend.
+ * @return The measurement, never a thrown error.
+ */
 async function measure(
   maxMs: number,
   deps: SelfTestDeps,
@@ -152,10 +167,17 @@ async function measure(
 }
 
 /**
- * One check as a person reads it: name, verdict in words, time, then the detail indented.
+ * Formats one check as a person reads it: name, verdict in words, time, then the detail
+ * indented.
  *
- * The verdict goes before the number on purpose — "bien" or "no contesta" is what is being
+ * The verdict goes before the number on purpose: "bien" or "no contesta" is what is being
  * looked for at a glance, and the seconds are what gets compared afterwards.
+ *
+ * @param label - The name of the check.
+ * @param result - Its measurement.
+ * @param capMs - The cap it ran under, quoted when it timed out.
+ * @param [indent=0] - Spaces before the label, to nest the model checks.
+ * @return The report lines for this check.
  */
 function block(label: string, result: Measurement, capMs: number, indent = 0): string[] {
   const pad = ' '.repeat(indent);
@@ -174,17 +196,27 @@ function verdictOf(result: Measurement, capMs: number): string {
   return `bien, ${secs(result.ms)} s`;
 }
 
-/** One decimal and a comma: this is read by a person, in Spanish. */
+/**
+ * Formats milliseconds as seconds with one decimal and a comma.
+ *
+ * This is read by a person, in Spanish.
+ *
+ * @param ms - The duration in milliseconds.
+ * @return The seconds, such as "2,4".
+ */
 function secs(ms: number): string {
   return (ms / 1000).toFixed(1).replace('.', ',');
 }
 
 /**
- * Thousands separator by hand.
+ * Formats a token count with a thousands separator, by hand.
  *
  * `toLocaleString('es-ES')` would be the obvious way and it is not portable enough here:
  * the same call groups differently depending on how much ICU data the runtime ships, so
  * the number read in the chat would not match the one read in a test.
+ *
+ * @param count - The token count.
+ * @return The count with dots between thousands.
  */
 function tokens(count: number): string {
   return String(count).replace(/(\d)(?=(\d{3})+$)/g, '$1.');
@@ -201,11 +233,15 @@ async function checkDb(deps: SelfTestDeps): Promise<StepResult> {
 }
 
 /**
- * One model call, with as much or as little of our own baggage as asked for.
+ * Makes one model call, with as much or as little of our own baggage as asked for.
  *
  * The three variants are the measurement: nothing, the prompt, and the prompt with the tool
- * schemas. Whatever the model answers is thrown away, and no tool is ever run — the schemas
+ * schemas. Whatever the model answers is thrown away, and no tool is ever run: the schemas
  * travel only so the request weighs what a real one weighs.
+ *
+ * @param deps - The shared dependencies.
+ * @param carry - Whether to send the system prompt and whether to send the tool schemas.
+ * @return The token counts of the call as detail lines.
  */
 async function askModel(
   deps: SelfTestDeps,
@@ -239,7 +275,7 @@ async function askModel(
   const response = await createProvider(deps.env, deps.config).chat(messages, schemas, {
     timeoutMs: deps.deadline.budgetFor(cap),
     // Bounded so the three numbers are comparable. Without this the call carrying the
-    // system prompt is free to write up to 800 tokens —eight seconds of typing— while the
+    // system prompt is free to write up to 800 tokens (eight seconds of typing) while the
     // bare one answers "ok" in two, and the difference reads as latency when it is not.
     maxTokens: MAX_ANSWER_TOKENS,
   });
@@ -255,11 +291,17 @@ async function askModel(
 }
 
 /**
- * The point of the whole command: the two model numbers turned into a sentence.
+ * Turns the model numbers into a sentence; the point of the whole command.
  *
  * Stated rather than left to the reader, because the useful question is not "is it slow"
  * but "is it slow because of what we send", and those two have different fixes: one is
  * waiting for the provider, the other is trimming the request.
+ *
+ * @param ping - The bare call.
+ * @param prompted - The call with the system prompt.
+ * @param loaded - The call with the prompt and the tool schemas.
+ * @param toolCount - How many tools were offered, quoted in the verdict.
+ * @return The conclusion, in Spanish.
  */
 function diagnose(
   ping: Measurement,

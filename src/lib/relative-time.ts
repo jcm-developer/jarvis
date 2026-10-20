@@ -1,5 +1,5 @@
 /**
- * Relative deadlines written in Spanish: "en 5 minutos", "dentro de media hora".
+ * @fileoverview Relative deadlines written in Spanish: "en 5 minutos", "dentro de media hora".
  *
  * This exists because the model cannot be trusted with dates and the prompt rules did
  * not fix it. Measured in production with `gpt-4o-mini`: three consecutive attempts at
@@ -45,10 +45,13 @@ const FIXED: Array<[RegExp, number]> = [
 ];
 
 /**
- * Minutes from now that the message is asking for, or null when it is not relative.
+ * Reads the minutes from now that the message is asking for.
  *
  * Only minutes and hours are recognised: "in three days" is left to the model, which
  * is less wrong with days, and where a concrete date matters more than the delay.
+ *
+ * @param message - The user's own message, empty when the action came from a button.
+ * @return The delay in minutes, or null when the message is not relative.
  */
 export function parseRelativeMinutes(message: string): number | null {
   // Empty when the action comes from a confirmation button, with no new text.
@@ -86,7 +89,7 @@ export function parseRelativeMinutes(message: string): number | null {
 }
 
 /**
- * Does the message say which DAY it is talking about?
+ * Checks whether the message says which DAY it is talking about.
  *
  * This is the question that decides whether we may correct the model's day. When the
  * user just says "remind me at 13:14", the day is today and there is nothing to
@@ -94,6 +97,9 @@ export function parseRelativeMinutes(message: string): number | null {
  * untouched.
  *
  * "Today", "this afternoon" and friends count as NO other day: they reinforce today.
+ *
+ * @param message - The user's own message.
+ * @return True when the message names a day other than today.
  */
 export function mentionsAnotherDay(message: string): boolean {
   if (!message) return false;
@@ -121,7 +127,12 @@ export function mentionsAnotherDay(message: string): boolean {
   );
 }
 
-/** Lowercase and unaccented: the user writes both "aquí" and "aqui". */
+/**
+ * Folds text to lowercase and unaccented: the user writes both "aquí" and "aqui".
+ *
+ * @param text - The user's message.
+ * @return The folded text.
+ */
 function normalize(text: string): string {
   return text
     .toLowerCase()

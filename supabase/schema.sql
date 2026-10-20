@@ -1,4 +1,4 @@
--- Jarvis — database schema
+-- Jarvis: database schema
 -- Run it in Supabase: SQL Editor → New query → paste → Run.
 -- Idempotent: it can be re-run without breaking anything.
 
@@ -89,7 +89,7 @@ create table if not exists tasks (
   completed_at   timestamptz,
   reminded_at    timestamptz,   -- prevents duplicate reminders from the cron
   -- Frequency for something that repeats, from a closed list the model picks from. The
-  -- row is not copied per occurrence: it rolls forward. See §12 of ARCHITECTURE.md.
+  -- row is not copied per occurrence: it rolls forward. See docs/domains/tasks.md.
   recurrence     text check (recurrence in
                    ('diario','laborables','semanal','mensual','anual')),
   created_at     timestamptz not null default now(),
@@ -141,7 +141,8 @@ create table if not exists jobs (
   --
   -- 'dead' is separate from 'failed' on purpose: it means "stop retrying". A boolean
   -- here would leave no way to tell a job that is waiting for its next attempt from one
-  -- that has given up, and nobody is watching this table (§16).
+  -- that has given up, and nobody is watching this table
+  -- (see docs/domains/jobs.md).
   state        text not null default 'pending'
                  check (state in ('pending','running','done','dead')),
   attempts     smallint not null default 0,
@@ -177,10 +178,10 @@ end $$;
 create index if not exists jobs_claimable_idx
   on jobs (state, run_after);
 
--- Phases 22 and 23 left four tables behind —`punches`, `punch_schedules`,
--- `imputations` and `project_cache`— and they are not created here any more. They are not
+-- Phases 22 and 23 left four tables behind (`punches`, `punch_schedules`,
+-- `imputations` and `project_cache`) and they are not created here any more. They are not
 -- dropped from this script either: a `drop` in a file whose whole job is to be safe to
--- re-run is a loaded gun. Removing them is one manual query, and it is in the README.
+-- re-run is a loaded gun. Removing them is one manual query, and it is in docs/database.md.
 
 -- Domain: books (phase 24) ---------------------------------------------------
 -- What the user has read, with a mark and what it was about. It is not a library
@@ -192,9 +193,9 @@ create index if not exists jobs_claimable_idx
 -- read back with ilike, the same as `memories`, and an array would buy a containment
 -- operator nothing here queries by.
 --
--- No `finished_on`. The model does not calculate dates (§7) and "hace un par de años"
--- would land wrong on a column that reads as fact; `created_at` says when it was logged,
--- which is the honest version of the same thing.
+-- No `finished_on`. The model does not calculate dates (see docs/domains/dates.md) and
+-- "hace un par de años" would land wrong on a column that reads as fact; `created_at`
+-- says when it was logged, which is the honest version of the same thing.
 create table if not exists books (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references users(id) on delete cascade,
@@ -218,7 +219,7 @@ create index if not exists books_user_status_idx
 --
 -- `links` is jsonb and not a table of its own: a link is a label and a url written by
 -- the model, always read back whole with its project, and never queried by. It is
--- upserted by label —"repo", "docs", "staging"— which is what makes correcting a wrong
+-- upserted by label ("repo", "docs", "staging"), which is what makes correcting a wrong
 -- url a normal sentence instead of a delete.
 --
 -- No unique constraint on the name: matching is done in the handler with the name

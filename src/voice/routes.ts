@@ -22,7 +22,7 @@ import { VOICE_TEST_PAGE } from './page';
  *
  * Longer than the webhook's 27 s and picked for a completely different reason. There the
  * number is imposed: `waitUntil` gets cancelled. Here the client is a browser holding the
- * connection open and Cloudflare imposes nothing, so the cap is a product decision — how
+ * connection open and Cloudflare imposes nothing, so the cap is a product decision: how
  * long somebody stands in front of a microphone before deciding it is broken. Thirty
  * seconds fits a turn with tool calls and is short enough that a hung provider becomes an
  * error message instead of a wait.
@@ -34,7 +34,7 @@ const VOICE_BUDGET_MS = 30_000;
  *
  * Cloudflare would take 100 MB and OpenAI's transcription 25 MB. Five is about three
  * minutes of Opus, far more than anybody says into a push-to-talk button, and the point of
- * the low number is that a bug in the browser —a recorder that never stops— gets a 413
+ * the low number is that a bug in the browser (a recorder that never stops) gets a 413
  * instead of a bill.
  */
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
@@ -45,8 +45,8 @@ const MAX_TEXT_CHARS = 2_000;
 /**
  * What the browser is allowed to send.
  *
- * `webm` and `mp4` lead the list because they are what `MediaRecorder` actually produces —
- * Opus inside WebM on Chrome and Firefox, AAC inside MP4 on Safari — and OpenAI's
+ * `webm` and `mp4` lead the list because they are what `MediaRecorder` actually produces
+ * (Opus inside WebM on Chrome and Firefox, AAC inside MP4 on Safari) and OpenAI's
  * transcription endpoint documents both among `mp3, mp4, mpeg, mpga, m4a, wav, webm`.
  * Nothing is converted in the Worker: transcoding audio in an isolate with a 10 ms CPU
  * budget is not something you do twice.
@@ -65,13 +65,15 @@ const ACCEPTED_TYPES = new Set([
 ]);
 
 /**
- * Registers the voice channel.
+ * Registers the voice channel's routes on the app.
  *
  * One honest note about `VOICE_ENABLED`: a Worker has no environment at module scope, so
  * the routes cannot literally be left unregistered. The switch is read per request and the
  * handlers answer with Hono's own 404 before touching anything else. From outside that is
  * indistinguishable from a route that does not exist: same status, same body, no header
  * and no timing that says otherwise.
+ *
+ * @param app - The Hono app the Worker serves.
  */
 export function registerVoiceRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/voice/test', (c) => {
@@ -206,7 +208,14 @@ export function registerVoiceRoutes(app: Hono<{ Bindings: Env }>): void {
   app.get('/voice/icon-512.png', (c) => (enabledConfig(c.env) ? icon(APP_ICON_512) : c.notFound()));
 }
 
-/** One of the app icons, decoded out of the bundle. Immutable: it changes with a deploy. */
+/**
+ * Serves one of the app icons, decoded out of the bundle.
+ *
+ * Cached as immutable: it only changes with a deploy.
+ *
+ * @param base64 - The PNG, base64-encoded.
+ * @return The PNG response.
+ */
 function icon(base64: string): Response {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -219,7 +228,12 @@ function icon(base64: string): Response {
   });
 }
 
-/** The config, or nothing when the channel is off or the environment is broken. */
+/**
+ * Returns the config, or nothing when the channel is off or the environment is broken.
+ *
+ * @param env - The Worker bindings.
+ * @return The parsed config, or null when the voice routes must answer 404.
+ */
 function enabledConfig(env: Env): Config | null {
   let config: Config;
   try {
@@ -235,17 +249,21 @@ function enabledConfig(env: Env): Config | null {
 }
 
 /**
- * Who the voice channel talks as.
+ * Builds the turn context, which decides who the voice channel talks as.
  *
- * The first id of the whitelist, used as both the user id and the chat id — in a private
+ * The first id of the whitelist, used as both the user id and the chat id: in a private
  * Telegram chat they are the same number. That is the whole trick behind the conversation
  * being continuous across channels: it resolves to the very same row in `conversations`
  * the bot writes to, with no new column, no migration and no second history.
  *
  * It carries no name, and the one consequence is bounded: on a cold KV cache
  * `resolveIdentity` would upsert `users.first_name` to null. Those two columns are written
- * and never read anywhere in the project, and the cache key is shared with Telegram —which
- * rewrites it on every message— so in practice it is not even reachable.
+ * and never read anywhere in the project, and the cache key is shared with Telegram (which
+ * rewrites it on every message) so in practice it is not even reachable.
+ *
+ * @param env - The Worker bindings.
+ * @param config - The parsed config, with the whitelist.
+ * @return A fresh context with its own time budget.
  */
 function contextFor(env: Env, config: Config): VoiceContext {
   const id = [...config.allowedTelegramIds][0]!;
@@ -260,6 +278,13 @@ function contextFor(env: Env, config: Config): VoiceContext {
   };
 }
 
+/**
+ * Checks the request's bearer token against `VOICE_API_TOKEN` in constant time.
+ *
+ * @param request - The incoming request.
+ * @param env - The Worker bindings, holding the expected token.
+ * @return True only when a token is configured and the request carries it.
+ */
 function authorized(request: Request, env: Env): boolean {
   const expected = env.VOICE_API_TOKEN;
   // No token configured means the door stays shut, even with the channel enabled. An
@@ -272,12 +297,15 @@ function authorized(request: Request, env: Env): boolean {
 }
 
 /**
- * The rule for what comes back, and it is not the usual one.
+ * Builds the response for a turn, and the rule for what comes back is not the usual one.
  *
  * Anything the user is meant to *hear* leaves as a 200 with audio, failures included: in
  * front of a microphone a 503 is silence, and silence is the worst possible outcome. Only
- * what a person cannot act on —a bad token, a format the browser should not have sent— is
+ * what a person cannot act on (a bad token, a format the browser should not have sent) is
  * an HTTP error, because those are for whoever is writing the client.
+ *
+ * @param outcome - The turn's result.
+ * @return The audio with the reply in headers, or a JSON body when there is no audio.
  */
 function respond(outcome: VoiceOutcome): Response {
   const headers = new Headers({
@@ -313,11 +341,17 @@ function respond(outcome: VoiceOutcome): Response {
 }
 
 /**
- * A failure the user should hear about, wearing the same 200 as a normal turn.
+ * Turns a failure the user should hear about into a reply wearing the same 200 as a
+ * normal turn.
  *
  * `transcript` travels when the caller knows it. It is not bookkeeping: the client shows
  * the conversation as text, and a failed turn that drops what was said is the one turn you
  * most want to read back.
+ *
+ * @param error - Whatever the turn threw.
+ * @param ctx - The turn's context, for the elapsed time.
+ * @param [transcript] - What the user said, when the caller knows it.
+ * @return A 200 response carrying the failure as the reply text.
  */
 function failure(error: unknown, ctx: VoiceContext, transcript?: string): Response {
   let text: string;
@@ -346,7 +380,13 @@ function failure(error: unknown, ctx: VoiceContext, transcript?: string): Respon
   });
 }
 
-/** An error for whoever is writing the client, not for whoever is talking. */
+/**
+ * Builds an error for whoever is writing the client, not for whoever is talking.
+ *
+ * @param status - The HTTP status.
+ * @param error - The message, in Spanish, put in the JSON body.
+ * @return The JSON error response.
+ */
 function problem(status: 400 | 401 | 413 | 415, error: string): Response {
   return new Response(JSON.stringify({ ok: false, error }), {
     status,
@@ -354,15 +394,33 @@ function problem(status: 400 | 401 | 413 | 415, error: string): Response {
   });
 }
 
+/**
+ * Builds the 401 for a missing or wrong token.
+ *
+ * @return The JSON error response.
+ */
 function unauthorized(): Response {
   return problem(401, 'Token ausente o inválido.');
 }
 
-/** `audio/webm;codecs=opus` is a webm. The parameter is the browser's business. */
+/**
+ * Returns the media type without its parameters.
+ *
+ * `audio/webm;codecs=opus` is a webm. The parameter is the browser's business.
+ *
+ * @param header - The raw Content-Type header, if any.
+ * @return The lowercased base type, or '' when there is no header.
+ */
 function baseContentType(header: string | undefined): string {
   return (header ?? '').split(';')[0]!.trim().toLowerCase();
 }
 
+/**
+ * Builds the `Server-Timing` header from the turn's stage timings.
+ *
+ * @param outcome - The turn's result.
+ * @return One `name;dur=ms` entry per stage that ran, plus the total.
+ */
 function serverTiming(outcome: VoiceOutcome): string {
   const parts: string[] = [];
   if (outcome.timings.stt !== undefined) parts.push(`stt;dur=${outcome.timings.stt}`);
@@ -373,11 +431,16 @@ function serverTiming(outcome: VoiceOutcome): string {
 }
 
 /**
- * One line per turn, with the same shape as the `transcription` and `llm_call` events.
+ * Logs one line per turn, with the same shape as the `transcription` and `llm_call` events.
  *
  * This is the deliverable of the phase and not decoration: the question it answers is
- * which tramo the seconds go to, and a header the browser prints is only half of it — the
+ * which stage the seconds go to, and a header the browser prints is only half of it; the
  * other half has to survive in `wrangler tail` after the tab is closed.
+ *
+ * @param outcome - The turn's result.
+ * @param bytes - The size of the uploaded audio, 0 for typed and confirm turns.
+ * @param type - The upload's content type, or the kind of non-audio turn.
+ * @param ctx - The turn's context, for providers and the remaining budget.
  */
 function logTurn(outcome: VoiceOutcome, bytes: number, type: string, ctx: VoiceContext): void {
   console.info(

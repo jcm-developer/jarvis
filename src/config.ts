@@ -3,6 +3,7 @@ import { isSttProviderName, type SttProviderName } from './stt';
 import { isTtsProviderName, type TtsProviderName } from './tts';
 import type { Env } from './types';
 
+/** The validated, typed configuration every request works from. */
 export interface Config {
   /** Authorised Telegram ids. Any other one is ignored silently. */
   allowedTelegramIds: Set<number>;
@@ -19,9 +20,9 @@ export interface Config {
   /**
    * Whether the voice channel is on. Off unless VOICE_ENABLED is exactly "true".
    *
-   * Read once, here, so there is a single answer to the question: `src/index.ts` uses it
-   * to decide whether the routes exist at all, and a second reading somewhere else is how
-   * a disabled feature ends up half reachable.
+   * Read once, here, so there is a single answer to the question: the voice routes check it
+   * on every request and answer 404 when it is off, and a second reading somewhere else is
+   * how a disabled feature ends up half reachable.
    */
   voiceEnabled: boolean;
   ttsProvider: TtsProviderName;
@@ -77,7 +78,9 @@ const DEFAULT_TTS_MODELS: Record<TtsProviderName, string> = {
 };
 
 /**
- * Defaults per provider, and the two names are not interchangeable: `nova` is one of the
+ * Default TTS voice per provider.
+ *
+ * The two names are not interchangeable: `nova` is one of the
  * voices `tts-1` accepts, `aquila` is one of aura-2-es's ten Spanish speakers, and melotts
  * ignores this field entirely and picks by language.
  */
@@ -86,6 +89,7 @@ const DEFAULT_TTS_VOICES: Record<TtsProviderName, string> = {
   'workers-ai': 'aquila',
 };
 
+/** A required secret or setting is missing or unusable. */
 export class ConfigError extends Error {}
 
 /**
@@ -94,6 +98,10 @@ export class ConfigError extends Error {}
  * It fails loudly and early: a missing secret caught here is a readable error in the
  * logs, whereas caught midway through the flow it shows up as an opaque 401 from a
  * third-party API.
+ *
+ * @param env - The Worker environment: secrets plus wrangler.toml vars.
+ * @return The parsed configuration, with defaults filled in.
+ * @throws ConfigError When a required secret is missing or the allowlist is empty.
  */
 export function loadConfig(env: Env): Config {
   const missing = (
@@ -169,10 +177,17 @@ export function loadConfig(env: Env): Config {
 }
 
 /**
+ * Parses an hour of the day, falling back when it is missing or out of range.
+ *
  * Separate from parsePositiveInt because 0:00 is a valid hour and a zero is not.
  *
  * `max` goes up to 24 for the end of a window: "until 24" is the next midnight, and with
  * the cap at 23 there would be no way to say "until the end of the day".
+ *
+ * @param raw - The env var as written, if set.
+ * @param fallback - The value to use when `raw` is not a valid hour.
+ * @param [max=23] - The highest accepted value.
+ * @return The hour, or `fallback`.
  */
 function parseHour(raw: string | undefined, fallback: number, max = 23): number {
   const parsed = Number.parseInt(raw ?? '', 10);
@@ -180,10 +195,15 @@ function parseHour(raw: string | undefined, fallback: number, max = 23): number 
 }
 
 /**
- * Minutes in a closed range, where 0 is a valid value and means "off".
+ * Parses minutes in a closed range, where 0 is a valid value and means "off".
  *
  * Separate from parsePositiveInt for exactly that reason: there a zero is a typo, here
  * it is how the pre-appointment alert gets disabled without touching the code.
+ *
+ * @param raw - The env var as written, if set.
+ * @param fallback - The value to use when `raw` is not valid.
+ * @param [max=120] - The highest accepted value.
+ * @return The minutes, or `fallback`.
  */
 function parseMinutes(raw: string | undefined, fallback: number, max = 120): number {
   const parsed = Number.parseInt(raw ?? '', 10);

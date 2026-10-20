@@ -46,20 +46,30 @@ export const TOOLS: ToolDefinition[] = [
 
 const BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
 
+/**
+ * Looks a tool up by name, whether or not this deployment offers it.
+ *
+ * @param name - The tool name the model called.
+ * @return The definition, or undefined when no tool has that name.
+ */
 export function getTool(name: string): ToolDefinition | undefined {
   return BY_NAME.get(name);
 }
 
 /**
- * The schemas this deployment can honour.
+ * Returns the schemas this deployment can honour.
  *
  * Filtered rather than fixed: a tool whose provider is not configured is not offered, so
  * the catalogue and the prompt's list of limits say the same thing. `getTool` still
- * resolves it by name —if a model asks for it anyway, the handler answers with the
+ * resolves it by name: if a model asks for it anyway, the handler answers with the
  * configuration error instead of "that tool does not exist", which is the truth.
  *
  * The channel filters too: a tool can be perfectly configured and still not belong on the
  * surface the turn arrived through.
+ *
+ * @param env - Secrets and bindings, to tell which providers are configured.
+ * @param channel - The channel the turn came in on.
+ * @return The schemas to send to the model in the request's `tools` field.
  */
 export function toolSchemas(env: Env, channel: Channel): ToolSchema[] {
   return TOOLS.filter((tool) => tool.available?.(env, channel) ?? true).map((tool) => ({

@@ -1,8 +1,8 @@
 /**
- * Who is talking, with no channel attached.
+ * The person who is talking, with no channel attached.
  *
  * `resolveIdentity` never needed a Telegram user: it reads three fields off it and writes
- * them into `users`. Taking the wire object anyway is what tied the core to one channel —
+ * them into `users`. Taking the wire object anyway is what tied the core to one channel:
  * a second entry point had nothing to hand it that was not a forged `TelegramUser`.
  *
  * The conversion lives at the edge that owns the wire format (`telegram/handler.ts`), not

@@ -15,13 +15,13 @@ import type { TelegramClient } from '../telegram/client';
 import type { Env } from '../types';
 
 /**
- * The weekly review (phase 13): what you closed, what is still open, and what you have
- * been putting off.
+ * @fileoverview The weekly review (phase 13): what you closed, what is still open, and
+ * what you have been putting off.
  *
  * The first two are the polite half and any task app shows them. The third is the one
  * worth sending: nothing else in the system ever says out loud "you have moved this four
  * times since the 2nd". It is also the only number here that could not be computed until
- * now — `tasks.updated_at` cannot tell moving a date apart from fixing a title.
+ * now: `tasks.updated_at` cannot tell moving a date apart from fixing a title.
  *
  * **Where the postponements come from.** `tool_call_logs`, which has stored every
  * `update_task` with its arguments since phase 2 and was write-only until today. Reading
@@ -35,7 +35,7 @@ import type { Env } from '../types';
  */
 
 /** The marker expires on its own, like the briefing's. */
-const MARKER_TTL_SECONDS = 604_800; // 7 días
+const MARKER_TTL_SECONDS = 604_800; // 7 days
 
 /**
  * Width of the sending window, in hours.
@@ -72,7 +72,7 @@ const MAX_STALLED_LISTED = 5;
  *
  * A week of one person's completions and a month of their postponements are tens of rows,
  * not hundreds. The cap is there so a runaway loop in some future tool cannot turn this
- * into a huge response; if it is ever hit, the counts read low and the log line says so.
+ * into a huge response; if it is ever hit, the counts read low (and nothing logs it).
  */
 const MAX_LOG_ROWS = 200;
 
@@ -82,6 +82,7 @@ const POSTPONE_TOOLS = ['update_task', 'snooze'];
 /** Arguments that make an `update_task` a postponement and not a rename. */
 const DATE_FIELDS = ['due_at', 'due_in_minutes', 'remind_at', 'remind_in_minutes'];
 
+/** Everything one user's weekly review needs from the cron tick. */
 export interface ReviewDeps {
   env: Env;
   db: Db;
@@ -92,7 +93,13 @@ export interface ReviewDeps {
   reviewHour: number;
 }
 
-/** Returns true when it was sent. */
+/**
+ * Sends the weekly review when it is the review day, the user's local hour is inside the
+ * sending window and it has not gone out yet today.
+ *
+ * @param deps - The tick's clients, the target user, the current time and the schedule.
+ * @return True when the review was sent on this tick.
+ */
 export async function sendWeeklyReviewIfDue(deps: ReviewDeps): Promise<boolean> {
   const { env, db, telegram, target, now, reviewDay, reviewHour } = deps;
 
@@ -141,17 +148,32 @@ export async function sendWeeklyReviewIfDue(deps: ReviewDeps): Promise<boolean> 
 }
 
 /**
- * The local midnight `days` away from a local date.
+ * Returns the local midnight `days` away from a local date.
  *
  * Through `shiftDate` and `zonedInstant` rather than subtracting milliseconds: four weeks
  * back crosses a clock change twice a year, and an hour of drift there would silently
  * move the window's edge.
+ *
+ * @param date - The starting local date, as `YYYY-MM-DD`.
+ * @param days - How many days to move; negative goes back.
+ * @param timezone - The user's time zone.
+ * @param fallback - The instant to count back from if the zone cannot resolve midnight.
+ * @return The instant of that local midnight, as an ISO string.
  */
 function localDayStart(date: string, days: number, timezone: string, fallback: Date): string {
   const shifted = zonedInstant(shiftDate(date, days), 0, 0, timezone);
   return (shifted ?? new Date(fallback.getTime() - Math.abs(days) * 86_400_000)).toISOString();
 }
 
+/**
+ * Reads the successful calls to the given tools in a conversation since a point in time.
+ *
+ * @param db - The database client.
+ * @param conversationId - The conversation whose log is read.
+ * @param tools - Tool names to include.
+ * @param since - ISO instant; older rows are left out.
+ * @return The matching log rows, oldest first, at most `MAX_LOG_ROWS`.
+ */
 async function readLogs(
   db: Db,
   conversationId: string,
@@ -172,13 +194,16 @@ async function readLogs(
 }
 
 /**
- * What was closed, by title and without repeats.
+ * Returns what was closed, by title and without repeats.
  *
  * Read from the log and not from `tasks.completed_at` because of what repeats: completing
- * "sacar la basura" rolls the row forward instead of closing it (§12), so a week of bins
- * would show up as zero. The dedupe is by title for the same reason —the same weekly task
- * completed twice in seven days is one line, not two— and the count is of lines, which is
- * the number a person would give if asked.
+ * "sacar la basura" rolls the row forward instead of closing it (see docs/domains/tasks.md),
+ * so a week of bins would show up as zero. The dedupe is by title for the same reason (the
+ * same weekly task completed twice in seven days is one line, not two) and the count is of
+ * lines, which is the number a person would give if asked.
+ *
+ * @param logs - The week's `complete_task` log rows.
+ * @return The distinct titles, in the order they were closed.
  */
 function closedTitles(logs: ToolCallLogRow[]): string[] {
   const titles: string[] = [];
@@ -195,6 +220,7 @@ function closedTitles(logs: ToolCallLogRow[]): string[] {
   return titles;
 }
 
+/** A pending task that keeps being postponed. */
 interface Stalled {
   title: string;
   times: number;
@@ -202,12 +228,16 @@ interface Stalled {
 }
 
 /**
- * What has been moved more than once and is still open.
+ * Returns what has been moved more than once and is still open.
  *
  * Still open is half the rule: something postponed three times and then done is a story
  * with an ending, and naming it in a review is nagging about work already finished. The
  * cross-check is against the pending list by id, which is also what keeps a deleted task
  * out of the message.
+ *
+ * @param logs - Postponement log rows from the counting window, oldest first.
+ * @param pending - The user's pending tasks.
+ * @return The most postponed open tasks, most moved first.
  */
 function stalledTasks(logs: ToolCallLogRow[], pending: TaskRow[]): Stalled[] {
   const openById = new Map(pending.map((task) => [task.id, task]));
@@ -241,12 +271,15 @@ function stalledTasks(logs: ToolCallLogRow[], pending: TaskRow[]): Stalled[] {
 }
 
 /**
- * Whether a logged call actually moved a date.
+ * Checks whether a logged call actually moved a date.
  *
- * `snooze` always did —it is the only thing that call does— while `update_task` is the
+ * `snooze` always did (it is the only thing that call does), while `update_task` is the
  * tool for renaming, reprioritising and closing as well. Counting every `update_task`
  * would turn "I fixed a typo in the title" into "you have been putting this off", which
  * is the kind of wrong that makes the whole message untrustworthy.
+ *
+ * @param log - The logged tool call.
+ * @return True for a snooze, or an `update_task` that carried a date field.
  */
 function isPostponement(log: ToolCallLogRow): boolean {
   if (log.tool_name === 'snooze') return true;
@@ -256,11 +289,18 @@ function isPostponement(log: ToolCallLogRow): boolean {
   return DATE_FIELDS.some((field) => args[field] !== undefined && args[field] !== null);
 }
 
+/**
+ * Reads the task title from a logged call's result.
+ *
+ * @param log - The logged tool call.
+ * @return The trimmed title, or null when the result has none.
+ */
 function readTitle(log: ToolCallLogRow): string | null {
   const title = log.result?.['title'];
   return typeof title === 'string' && title.trim().length > 0 ? title.trim() : null;
 }
 
+/** The data the review text is composed from. */
 interface ReviewText {
   closed: string[];
   stalled: Stalled[];
@@ -270,6 +310,19 @@ interface ReviewText {
   timezone: string;
 }
 
+/**
+ * Composes the weekly review: what was closed, what is pending or overdue, and what keeps
+ * being postponed.
+ *
+ * @param input - The week's data.
+ * @param input.closed - Titles closed this week.
+ * @param input.stalled - Open tasks postponed at least `MIN_POSTPONEMENTS` times.
+ * @param input.pending - The user's pending tasks.
+ * @param input.weekStart - Local midnight that opens the week.
+ * @param input.now - The tick's current time.
+ * @param input.timezone - The user's time zone.
+ * @return The plain-text message ready to send.
+ */
 export function buildReviewText(input: ReviewText): string {
   const { closed, stalled, pending, weekStart, now, timezone } = input;
 

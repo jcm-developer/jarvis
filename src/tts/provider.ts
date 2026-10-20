@@ -1,6 +1,6 @@
 /**
- * The synthesis contract. Same criterion as the STT layer: whoever asks for a voice does
- * not know who produces it.
+ * @fileoverview The synthesis contract. Same criterion as the STT layer: whoever asks for a
+ * voice does not know who produces it.
  *
  * Only `/voice` consumes this. It is NOT wired into the Telegram reply path, not even
  * behind a flag: answering a voice note with a voice note is phase 11 of the roadmap and
@@ -8,25 +8,38 @@
  * alongside the audio, what happens when the budget runs out). Reaching for this module
  * from `telegram/` would ship half of that phase by accident.
  */
+
+/** Per-call options for a synthesis. */
 export interface SynthesizeOptions {
   /** Cap for this call. Set by the request's global budget. */
   timeoutMs?: number;
 }
 
+/** Synthesized audio plus the MIME type the client needs to play it. */
 export interface Speech {
   audio: ArrayBuffer;
   /** What the client has to play. Decided by the provider, not assumed by the caller. */
   mimeType: string;
 }
 
+/** A text-to-speech backend, picked by `createSynthesizer` from the environment. */
 export interface Synthesizer {
   readonly name: string;
   readonly model: string;
+  /**
+   * Synthesizes speech for a piece of text.
+   *
+   * @param text - The text to read out, already trimmed with `speakable`.
+   * @param [options] - The per-call cap, taken from the request's time budget.
+   * @return The audio and its MIME type.
+   */
   synthesize(text: string, options?: SynthesizeOptions): Promise<Speech>;
 }
 
+/** Why a synthesis failed; each kind maps to its own message for the user. */
 export type TtsErrorKind = 'auth' | 'empty' | 'upstream';
 
+/** A synthesis failure, carrying the kind that decides what the user is told. */
 export class TtsError extends Error {
   constructor(
     readonly kind: TtsErrorKind,
@@ -37,8 +50,12 @@ export class TtsError extends Error {
   }
 
   /**
-   * What the user gets told. Written to be *read* and not spoken: when synthesis is what
-   * failed there is no voice left to say it with, so this ends up on screen.
+   * Returns what the user gets told.
+   *
+   * Written to be *read* and not spoken: when synthesis is what failed there is no voice
+   * left to say it with, so this ends up on screen.
+   *
+   * @return A short Spanish message that points the user to the written reply.
    */
   get userMessage(): string {
     switch (this.kind) {
@@ -56,7 +73,7 @@ export class TtsError extends Error {
  * How much of a reply gets read out loud.
  *
  * A cap and not "read everything", for two reasons pointing the same way: TTS is billed
- * per character —the most expensive tramo of the turn at OpenAI prices— and a reply
+ * per character (the most expensive stretch of the turn at OpenAI prices) and a reply
  * listing nine tasks is unbearable read aloud even when it is free. Nothing is lost: the
  * full text travels in the response for the client to show.
  */
@@ -68,6 +85,9 @@ export const MAX_SPEAKABLE_CHARS = 600;
  * It cuts at the last sentence end before the cap rather than mid-word, and it says out
  * loud that it cut. Staying quiet about the cut is how "tienes tres citas" becomes a
  * complete-sounding answer that left two out.
+ *
+ * @param text - The full reply text.
+ * @return The text itself when it fits, or a trimmed version that announces the cut.
  */
 export function speakable(text: string): string {
   const clean = text.trim();

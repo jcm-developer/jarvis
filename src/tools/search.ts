@@ -6,13 +6,14 @@ import type { ToolDefinition, ToolResult } from './types';
 import { optionalInt, optionalString, requireString } from './types';
 
 /**
- * Web search, in the two halves phase 20 is split into.
+ * @fileoverview Web search, in the two halves phase 20 is split into (see
+ * docs/domains/search.md).
  *
  * The split is the whole design. A search that returns snippets is one request with its
  * token count bounded in advance, and that fits inside a message. Reading a page does
  * not: it is somebody else's latency plus tens of thousands of tokens of HTML, and no
  * amount of tuning makes that fit in 27 s shared with three model rounds. So the first
- * half runs in the turn and the second half becomes a job (§16).
+ * half runs in the turn and the second half becomes a job (see docs/domains/jobs.md).
  *
  * What that buys is the honest answer in both cases: an answer now, or "I'll tell you
  * in a minute" and a message that actually arrives.
@@ -22,7 +23,7 @@ import { optionalInt, optionalString, requireString } from './types';
  * Cap for the search call.
  *
  * Deliberately below the calendar's 10 s: a search is almost never the last thing that
- * happens in a turn —the model still has to read the results and write the reply— so it
+ * happens in a turn (the model still has to read the results and write the reply), so it
  * has to leave a whole round behind it. MAX_AGENT_ITERATIONS is 3 in production, and a
  * search eats one of them.
  */
@@ -36,6 +37,7 @@ const MIN_SEARCH_MS = 3_000;
 
 /** Results asked for by default. Five is what fits in a reply nobody scrolls. */
 const DEFAULT_RESULTS = 5;
+/** Upper bound on the results the model may ask for. */
 const MAX_RESULTS = 8;
 
 /**
@@ -47,6 +49,7 @@ const MAX_RESULTS = 8;
  */
 const MAX_SNIPPET_CHARS = 400;
 
+/** Tool that searches the web and returns a handful of results with a short snippet each. */
 export const searchWeb: ToolDefinition = {
   name: 'search_web',
   description:
@@ -119,9 +122,9 @@ export const searchWeb: ToolDefinition = {
       data: {
         query,
         count: results.length,
-        // Rule 4 of §7 in the domain where it bites hardest. A search result is a
-        // snapshot, and presenting Friday's number as "now" on a Sunday is the same lie
-        // as an invented day.
+        // The "state the date" rule (see docs/domains/dates.md) in the domain where it
+        // bites hardest. A search result is a snapshot, and presenting Friday's number as
+        // "now" on a Sunday is the same lie as an invented day.
         searched_at: formatDayAndTime(new Date(), ctx.timezone),
         results: results.map((result) => ({
           title: result.title,
@@ -134,6 +137,7 @@ export const searchWeb: ToolDefinition = {
   },
 };
 
+/** Tool that queues a web page to be read and summarised in a separate message later. */
 export const readUrl: ToolDefinition = {
   name: 'read_url',
   description:
@@ -159,8 +163,8 @@ export const readUrl: ToolDefinition = {
     required: ['url'],
   },
   // It writes a row, so on the photo path it waits behind the same button as everything
-  // else that writes (§7). Queuing a link read off a poster is harmless, but the field
-  // says "does it write", and it does.
+  // else that writes (see docs/architecture.md). Queuing a link read off a poster is
+  // harmless, but the field says "does it write", and it does.
   mutates: true,
   requiresConfirmation: false,
   confirmationPrompt: async (args) => {
@@ -222,7 +226,12 @@ export const readUrl: ToolDefinition = {
   },
 };
 
-/** Hostnames that only mean something inside the machine that typed them. */
+/**
+ * Checks whether a hostname only means something inside the machine that typed it.
+ *
+ * @param hostname - The hostname of the url the model sent.
+ * @return True for localhost, `.local` names and private or link-local IPv4 ranges.
+ */
 function isLocalHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return (

@@ -28,8 +28,15 @@ const ENDPOINTS = {
   },
 } as const;
 
+/** The LLM providers this build knows how to reach. */
 export type ProviderName = keyof typeof ENDPOINTS;
 
+/**
+ * Checks whether a configured string names a known LLM provider.
+ *
+ * @param value - The raw `LLM_PROVIDER` value.
+ * @return True when it is one of the catalogue's keys.
+ */
 export function isProviderName(value: string): value is ProviderName {
   return value in ENDPOINTS;
 }
@@ -64,25 +71,41 @@ const REASONING_MODELS: Partial<Record<ProviderName, RegExp>> = {
   openai: /^(gpt-5|gpt-6|o\d)/,
 };
 
+/**
+ * Checks whether the configured model takes the reasoning parameters.
+ *
+ * @param config - The parsed configuration, with provider and model.
+ * @return True when the model's name matches its provider's reasoning family.
+ */
 function isReasoning(config: Config): boolean {
   return REASONING_MODELS[config.llmProvider]?.test(config.llmModel.trim().toLowerCase()) ?? false;
 }
 
 /**
- * Whether the configured model can be sent a photo.
+ * Checks whether the configured model can be sent a photo.
  *
- * Read outside `src/llm/` in two places —the handler, to answer before downloading
+ * Read outside `src/llm/` in two places (the handler, to answer before downloading
  * anything, and the prompt, so the list of limits does not promise something the model
- * cannot do— and it is a function of the config, not of the provider instance: asking
+ * cannot do), and it is a function of the config, not of the provider instance: asking
  * it must not require an API key.
+ *
+ * @param config - The parsed configuration, with provider and model.
+ * @return True when the model's name is on its provider's vision allowlist.
  */
 export function seesImages(config: Config): boolean {
   return VISION_MODELS[config.llmProvider].test(config.llmModel.trim().toLowerCase());
 }
 
 /**
+ * Builds the LLM provider the configuration names.
+ *
  * Throws LLMError when the key is missing. That is deliberate: the agent catches it and
  * warns over Telegram, instead of dying silently the way a configuration failure would.
+ *
+ * @param env - The Worker environment, where the provider's API key lives.
+ * @param config - The parsed configuration, with provider and model.
+ * @return A ready provider for the configured model.
+ * @throws LLMError When the provider's API key secret is not set.
  */
 export function createProvider(env: Env, config: Config): LLMProvider {
   const endpoint = ENDPOINTS[config.llmProvider];

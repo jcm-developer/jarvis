@@ -3,10 +3,11 @@ import type { ToolDefinition, ToolResult } from './types';
 import { requireString } from './types';
 
 /**
- * Passing something to Telegram from the voice channel.
+ * @fileoverview Passing something to Telegram from the voice channel (see
+ * docs/domains/voice-channel.md).
  *
  * The problem it fixes is small and had no workaround: talking to the page, a link, a
- * command or an address is useless read out loud —you cannot copy audio— and asking for
+ * command or an address is useless read out loud (you cannot copy audio) and asking for
  * it "por Telegram" got answered with "ya estamos hablando por Telegram", which from
  * inside the model was true. Both channels resolve to the same `conversations` row, so it
  * had no way of telling one surface from the other; `ctx.channel` is what gives it one.
@@ -26,6 +27,7 @@ const MAX_TEXT_CHARS = 4_000;
 /** One API call. It is the same 8 s the rest of the client takes, unless less is left. */
 const MAX_SEND_MS = 8_000;
 
+/** Tool that sends a written message to the user's Telegram chat from the voice channel. */
 export const sendToTelegram: ToolDefinition = {
   name: 'send_to_telegram',
   description:
@@ -54,7 +56,7 @@ export const sendToTelegram: ToolDefinition = {
   mutates: false,
   requiresConfirmation: false,
   // Inside Telegram this would be the assistant answering the same person twice on the
-  // same screen. The token is not really optional —without it there is no bot at all—
+  // same screen. The token is not really optional (without it there is no bot at all),
   // but it is checked anyway, so the schema and the handler agree on what is needed.
   available: (env, channel) => channel === 'voice' && Boolean(env.TELEGRAM_BOT_TOKEN),
   handler: async (args, ctx): Promise<ToolResult> => {
@@ -71,7 +73,7 @@ export const sendToTelegram: ToolDefinition = {
       });
     } catch (error) {
       // Back to the model as a result, never as an exception: a failed send is something
-      // it has to say out loud —"no te ha llegado"— instead of a silence the user reads
+      // it has to say out loud ("no te ha llegado") instead of a silence the user reads
       // as a message that never arrives.
       if (isTimeout(error)) {
         return { ok: false, error: 'Telegram ha tardado demasiado; el mensaje no ha salido.' };

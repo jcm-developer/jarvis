@@ -36,6 +36,7 @@ export interface AgentImage {
   ref: string;
 }
 
+/** One incoming message, already converted from whatever channel it arrived on. */
 export interface AgentInput {
   chatId: number;
   from: Principal | undefined;
@@ -48,6 +49,7 @@ export interface AgentInput {
   image?: AgentImage;
 }
 
+/** The environment, configuration, time budget and channel a turn runs with. */
 export interface AgentDeps {
   env: Env;
   config: Config;
@@ -57,7 +59,7 @@ export interface AgentDeps {
    *
    * It is in the deps and not in the input because it is a property of the transport, not
    * of the message: the same is true of a button press, where there is no input at all.
-   * It decides two things and no more —which tools are offered and how the prompt opens—
+   * It decides two things and no more (which tools are offered and how the prompt opens),
    * so both channels keep sharing one conversation, one history and one set of rules.
    */
   channel: Channel;
@@ -67,13 +69,23 @@ export interface AgentDeps {
 const MIN_ROOM_FOR_CALL_MS = 4_000;
 const MAX_LLM_CALL_MS = 15_000;
 
+/** What a turn produces: a reply to send, or a question with confirmation buttons. */
 export type AgentResult =
   | { kind: 'text'; text: string }
   /** One or more destructive actions are waiting for confirmation. */
   | { kind: 'confirm'; text: string; token: string };
 
+/** The Supabase secrets are not set, so nothing that needs the database can run. */
 export class ConfigMissingError extends Error {}
 
+/**
+ * Runs one turn of the agent loop: model call, tools, and again until there is a reply.
+ *
+ * @param input - The user's message, with its source and any photo.
+ * @param deps - The environment, config, time budget and channel.
+ * @return The reply, or a confirmation request when an action needs the user's yes.
+ * @throws DeadlineExceededError When there is no time left for another model call.
+ */
 export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<AgentResult> {
   const { env, config, deadline } = deps;
   const db = createDb(env);
@@ -103,8 +115,8 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
   };
 
   // New turns from this interaction. They are persisted in one go at the end, not as
-  // they happen: a half-saved turn —an assistant with tool_calls but without their
-  // results— is context the API rejects with a 400.
+  // they happen: a half-saved turn (an assistant with tool_calls but without their
+  // results) is context the API rejects with a 400.
   const newTurns: StoredTurn[] = [
     {
       role: 'user',
@@ -210,9 +222,9 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
     //
     // With a photo, EVERYTHING that writes waits for the same button, destructive or
     // not. Two reasons that compound: a photo with five things in it fires five calls in
-    // one turn, and there is no user text for the date corrector of §7 to hold on to
-    // —the same hole as the confirmation-button path—, so the day the model reads off a
-    // poster goes in uncorrected. One question before writing is slower, and it is what
+    // one turn, and there is no user text for the date corrector (see docs/domains/dates.md)
+    // to hold on to (the same hole as the confirmation-button path), so the day the model
+    // reads off a poster goes in uncorrected. One question before writing is slower, and it is what
     // stops five badly dated rows landing at once.
     const confirmable = response.toolCalls.filter((call) => {
       const tool = getTool(call.name);
@@ -254,6 +266,14 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
   };
 }
 
+/**
+ * Words the question shown above the confirm and cancel buttons.
+ *
+ * @param calls - The tool calls waiting for confirmation.
+ * @param ctx - The tool context, for prompt builders that look rows up.
+ * @param [fromPhoto=false] - Whether the calls came from a photo, which changes the heading.
+ * @return The question, one line per action when there are several.
+ */
 async function buildConfirmationPrompt(
   calls: ToolCall[],
   ctx: ToolContext,
@@ -285,18 +305,28 @@ async function buildConfirmationPrompt(
 }
 
 /**
- * What the history keeps of a photo message.
+ * Builds what the history keeps of a photo message.
  *
- * The bytes never get here —that is the point— so the marker is what tells the model, on
+ * The bytes never get here (that is the point), so the marker is what tells the model, on
  * the following turns, that there was an image and that the caption belonged to it.
+ *
+ * @param caption - The photo's caption, possibly empty.
+ * @return The caption with a "[foto]" marker in front.
  */
 function photoLabel(caption: string): string {
   return caption ? `[foto] ${caption}` : '[foto]';
 }
 
 /**
- * Forgets the recent conversation (/reset). Long-term memories are left alone: they are
- * another table and another contract with the user.
+ * Forgets the recent conversation (/reset).
+ *
+ * Long-term memories are left alone: they are another table and another contract with the
+ * user.
+ *
+ * @param input - The chat and sender, to resolve whose conversation it is.
+ * @param input.chatId - The chat the command came from.
+ * @param input.from - The sender, if known.
+ * @param deps - The environment and config.
  */
 export async function forgetConversation(
   input: { chatId: number; from: Principal | undefined },
@@ -313,14 +343,21 @@ export async function forgetConversation(
   await clearHistory(db, identity.conversationId);
 }
 
-/** Runs the actions the user has already confirmed. */
 /**
  * Postpones an alert from the button on the alert itself.
  *
  * It sits next to `executeConfirmed` because it is the same shape of thing: a button
- * press, no model involved, and the identity resolved from the actor —cached in KV, so it
- * is not a query per press. What it must NOT do is go through the agent: paying for a
+ * press, no model involved, and the identity resolved from the actor (cached in KV, so it
+ * is not a query per press). What it must NOT do is go through the agent: paying for a
  * model call to move a date by ten minutes is exactly what the button is for.
+ *
+ * @param input - Who pressed the button and what it asked for.
+ * @param input.chatId - The chat the button was in.
+ * @param input.from - The sender, if known.
+ * @param input.taskId - The task whose alert is being postponed.
+ * @param input.code - The snooze option encoded in the button.
+ * @param deps - The environment and config.
+ * @return The confirmation text to send back, in Spanish.
  */
 export async function snoozeReminder(
   input: { chatId: number; from: Principal | undefined; taskId: string; code: string },
@@ -346,6 +383,16 @@ export async function snoozeReminder(
   });
 }
 
+/**
+ * Runs the actions the user has already confirmed.
+ *
+ * @param action - The pending action saved when the question was asked.
+ * @param input - The chat and sender of the button press.
+ * @param input.chatId - The chat the button was in.
+ * @param input.from - The sender, if known.
+ * @param deps - The environment, config, time budget and channel.
+ * @return The outcome to send back, stating what was stored and any failure.
+ */
 export async function executeConfirmed(
   action: PendingAction,
   input: { chatId: number; from: Principal | undefined },
@@ -401,8 +448,8 @@ export async function executeConfirmed(
       return done === 1 ? 'Hecho, borrado.' : `Hecho, ${done} borradas.`;
     }
     // Everything else states the date it stored. Same rule the prompt puts on the model
-    // (§7): what the user reads back is their chance to catch a wrong day, and on this
-    // path there is no model reply to carry it.
+    // (see docs/domains/dates.md): what the user reads back is their chance to catch a
+    // wrong day, and on this path there is no model reply to carry it.
     if (stored.length === 0) return 'Hecho.';
     if (stored.length === 1) return `Hecho: ${stored[0]}`;
     return ['Hecho:', '', ...stored.map((line) => `- ${line}`)].join('\n');
@@ -414,12 +461,15 @@ export async function executeConfirmed(
 }
 
 /**
- * One line naming what a tool has just written, read off its own result.
+ * Builds one line naming what a tool has just written, read off its own result.
  *
- * It leans on the shape the handlers already return —`title` plus a Spanish date in
- * `when` or `due`— instead of a per-tool description: those fields exist precisely so
+ * It leans on the shape the handlers already return (`title` plus a Spanish date in
+ * `when` or `due`) instead of a per-tool description: those fields exist precisely so
  * the model can repeat the date in its reply, and here they serve the same purpose with
  * no model in the middle.
+ *
+ * @param data - The `data` of a successful tool result.
+ * @return The line, or null when the result has nothing worth naming.
  */
 function describeStored(data: unknown): string | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -445,6 +495,13 @@ function describeStored(data: unknown): string | null {
   return when ? `${title} — ${when}` : title;
 }
 
+/**
+ * Runs one tool call and logs it, turning any error into a result for the model.
+ *
+ * @param call - The call the model made.
+ * @param ctx - The tool context.
+ * @return The tool's result; never throws for a tool failure.
+ */
 async function executeTool(call: ToolCall, ctx: ToolContext): Promise<ToolResult> {
   const tool = getTool(call.name);
   if (!tool) {
@@ -484,7 +541,15 @@ async function executeTool(call: ToolCall, ctx: ToolContext): Promise<ToolResult
   return result;
 }
 
-/** Models emit invalid JSON now and then; it must not bring the turn down. */
+/**
+ * Parses a tool call's JSON arguments.
+ *
+ * Models emit invalid JSON now and then; it must not bring the turn down.
+ *
+ * @param call - The tool call.
+ * @return The arguments object, empty when there are none or they are not an object.
+ * @throws ToolValidationError When the arguments are not valid JSON, so the model retries.
+ */
 function parseArguments(call: ToolCall): Record<string, unknown> {
   if (!call.arguments.trim()) return {};
   try {
@@ -499,7 +564,15 @@ function parseArguments(call: ToolCall): Record<string, unknown> {
   }
 }
 
-/** The cron uses it too: the secrets check lives in exactly one place. */
+/**
+ * Creates the Supabase client from the Worker's secrets.
+ *
+ * The cron uses it too: the secrets check lives in exactly one place.
+ *
+ * @param env - The Worker environment.
+ * @return The database client.
+ * @throws ConfigMissingError When the Supabase secrets are not set.
+ */
 export function createDb(env: Env): Db {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new ConfigMissingError('Faltan los secrets SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY.');

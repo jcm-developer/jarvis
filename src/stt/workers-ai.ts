@@ -3,7 +3,7 @@ import type { Transcriber } from './provider';
 import { SttError, stripSilenceArtefact } from './provider';
 
 /**
- * Transcription with Workers AI, inside Cloudflare's own network.
+ * Transcribes audio with Workers AI, inside Cloudflare's own network.
  *
  * The free alternative to OpenAI: it comes out of the free plan's daily Neuron quota and
  * never leaves the Worker, so it adds no external network latency.
@@ -17,8 +17,16 @@ export class WorkersAiTranscriber implements Transcriber {
     private readonly language: string,
   ) {}
 
-  // Workers AI runs inside Cloudflare and does not accept an AbortSignal, so the time
-  // budget does not apply here.
+  /**
+   * Transcribes an audio clip with the Workers AI binding.
+   *
+   * Workers AI runs inside Cloudflare and does not accept an AbortSignal, so the time
+   * budget does not apply here.
+   *
+   * @param audio - The raw audio bytes.
+   * @return The transcript, or '' when it was empty or a silence artefact.
+   * @throws SttError When the binding call fails.
+   */
   async transcribe(audio: ArrayBuffer): Promise<string> {
     try {
       // whisper-large-v3-turbo expects the audio as base64, not as a byte array (that
@@ -41,7 +49,14 @@ interface AiRunner {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
-/** In chunks: spreading hundreds of thousands of bytes blows the stack. */
+/**
+ * Encodes a buffer as base64.
+ *
+ * In chunks: spreading hundreds of thousands of bytes blows the stack.
+ *
+ * @param buffer - The bytes to encode.
+ * @return The base64 string.
+ */
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const CHUNK = 0x8000;

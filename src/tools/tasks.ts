@@ -14,6 +14,7 @@ import { optionalBoolean, optionalInt, optionalIsoDate, optionalString, requireS
 
 const PRIORITY_LABELS: Record<number, string> = { 1: 'alta', 2: 'normal', 3: 'baja' };
 
+/** Tool that writes down a task or a one-off reminder, recurring or not. */
 export const createTask: ToolDefinition = {
   name: 'create_task',
   description:
@@ -162,7 +163,7 @@ export const createTask: ToolDefinition = {
     }
 
     // Duplicate control is for tasks only. Two alerts with the same title are two
-    // different alerts —the pill at 09:00 and the pill at 21:00— so blocking the second
+    // different alerts (the pill at 09:00 and the pill at 21:00), so blocking the second
     // one would lose it; and an alert that has already gone out is closed, so it cannot
     // block anything either way.
     if (kind === 'task' && !optionalBoolean(args, 'force')) {
@@ -203,6 +204,10 @@ export const createTask: ToolDefinition = {
  * It compares significant words, not strings: "Recordar llamar a David" and "Llamar a
  * David a las seis" look nothing alike as text and are the same thing. It is enough
  * for every word of the shorter title to appear in the other one.
+ *
+ * @param title - The title of the task about to be created, already cleaned.
+ * @param ctx - The tool context, for the user and the database.
+ * @return The first pending task that matches, or null when none does.
  */
 async function findSimilarPending(title: string, ctx: ToolContext): Promise<TaskRow | null> {
   const words = significantWords(title);
@@ -233,7 +238,12 @@ async function findSimilarPending(title: string, ctx: ToolContext): Promise<Task
   return null;
 }
 
-/** Words of four letters or more, unaccented: the ones that tell tasks apart. */
+/**
+ * Extracts the words of four letters or more, unaccented: the ones that tell tasks apart.
+ *
+ * @param title - A task title.
+ * @return The significant words, lowercased and without diacritics.
+ */
 function significantWords(title: string): string[] {
   return title
     .toLowerCase()
@@ -243,6 +253,7 @@ function significantWords(title: string): string[] {
     .filter((word) => word.length >= 4);
 }
 
+/** Tool that lists tasks or reminders, filtered by status, period or loose text search. */
 export const listTasks: ToolDefinition = {
   name: 'list_tasks',
   description:
@@ -361,6 +372,7 @@ export const listTasks: ToolDefinition = {
   },
 };
 
+/** Tool that changes an existing task: dates, title, notes, priority, recurrence or status. */
 export const updateTask: ToolDefinition = {
   name: 'update_task',
   description:
@@ -431,7 +443,7 @@ export const updateTask: ToolDefinition = {
     const taskId = requireString(args, 'task_id', 64);
 
     // Field presence is what gets checked, not its value: the validators return null
-    // both for "not sent" and for "sent empty", and here those mean different things —
+    // both for "not sent" and for "sent empty", and here those mean different things:
     // leave it alone versus wipe the value.
     const patch: Record<string, unknown> = {};
 
@@ -514,6 +526,7 @@ export const updateTask: ToolDefinition = {
   },
 };
 
+/** Tool that marks a task as done, or rolls a recurring one forward to its next date. */
 export const completeTask: ToolDefinition = {
   name: 'complete_task',
   description:
@@ -557,6 +570,7 @@ export const completeTask: ToolDefinition = {
   },
 };
 
+/** Tool that deletes a task for good, behind a confirmation button. */
 export const deleteTask: ToolDefinition = {
   name: 'delete_task',
   description:
@@ -611,11 +625,16 @@ export const deleteTask: ToolDefinition = {
  * insert plus a close, and those are two writes that can half-happen: the insert landing
  * with the close failing is a duplicate, the other way round is a repetition that
  * disappears silently. Rolling forward is a single patch, which is the same argument the
- * postpone button is built on (§12).
+ * postpone button is built on (see docs/domains/tasks.md).
  *
  * What is given up is the history of "I did it in August", and it is not lost: every
  * `complete_task` is in `tool_call_logs` with its arguments. Phase 13 was already going
  * to read postponements from there, so it is not a new dependency.
+ *
+ * @param task - The recurring task the user has just completed.
+ * @param ctx - The tool context, for the user, the database and the time zone.
+ * @return The task with its new dates and the next occurrence named, or an error when the
+ *     next date cannot be computed.
  */
 async function rollForward(task: TaskRow, ctx: ToolContext): Promise<ToolResult> {
   const now = new Date();
@@ -668,8 +687,12 @@ async function rollForward(task: TaskRow, ctx: ToolContext): Promise<ToolResult>
 }
 
 /**
- * The date, worded the way the reminders are (§12): "21 de agosto a las 10:00", never
- * an ISO string. What goes into a question the user has to read in a chat.
+ * Words a date the way the reminders do (see docs/domains/cron.md): "21 de agosto a las
+ * 10:00", never an ISO string. What goes into a question the user has to read in a chat.
+ *
+ * @param iso - The date as an ISO string, or null.
+ * @param timezone - The user's IANA time zone.
+ * @return The worded date, or null when there is no date or it does not parse.
  */
 function whenPhrase(iso: string | null, timezone: string): string | null {
   if (iso === null) return null;
@@ -678,10 +701,14 @@ function whenPhrase(iso: string | null, timezone: string): string | null {
 }
 
 /**
- * The task's title, for a question about a task that already exists.
+ * Returns the task's quoted title, for a question about a task that already exists.
  *
  * Costs a SELECT, same as the one `delete_task` has always paid: "¿marco 7f3a-... como
  * hecha?" is not a question anybody can answer, and the id is all the model sends.
+ *
+ * @param args - The tool arguments, read for `task_id`.
+ * @param ctx - The tool context, for the user and the database.
+ * @return The title in quotes, or "esa tarea" when the id is missing or unknown.
  */
 async function titleOf(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   const taskId = typeof args['task_id'] === 'string' ? args['task_id'] : '';
@@ -703,7 +730,13 @@ function notFound(taskId: string): ToolResult {
   };
 }
 
-/** Compact and readable: what the model sees on the next iteration. */
+/**
+ * Builds the compact, readable view of a task that the model sees on the next iteration.
+ *
+ * @param task - The task row.
+ * @param timezone - The user's IANA time zone, for the worded dates.
+ * @return The summary, with optional fields only present when they say something.
+ */
 function summarize(task: TaskRow, timezone: string) {
   return {
     id: task.id,

@@ -1,20 +1,21 @@
 /**
- * The calendar interface.
+ * @fileoverview The calendar interface.
  *
  * Same reason as in llm/ and stt/: anything reaching outwards sits behind an interface
  * so that switching providers is an environment variable and not surgery. That is not
- * theory here: ARCHITECTURE.md keeps iCloud's CalDAV noted as the plan B should Google
- * turn impossible, and it would be another file in this directory without touching the
+ * theory here: docs/domains/calendar.md keeps iCloud's CalDAV noted as the plan B should
+ * Google turn impossible, and it would be another file in this directory without touching the
  * tools.
  *
  * Phase 6 was write-only. Phase 7 added reading, modifying and deleting, because
  * without those a badly placed appointment could only be fixed from the phone. Phase 12
  * reads a whole day for the briefing and needed nothing new here: a day is a date range
  * like any other and `singleEvents=true` already expands the series. What stays out is
- * incremental sync —tokens, deletions, what changed since the last read—, which only
+ * incremental sync (tokens, deletions, what changed since the last read), which only
  * pays off for something reading the calendar continuously, and nothing here does.
  */
 
+/** A new event, already resolved by the code: dates, colour and recurrence included. */
 export interface CalendarEventInput {
   title: string;
   description: string | null;
@@ -40,7 +41,11 @@ export interface CalendarEventInput {
   recurrence: string[] | null;
 }
 
-/** Only the fields sent get touched; the rest of the event stays as it is. */
+/**
+ * A partial change to an existing event.
+ *
+ * Only the fields sent get touched; the rest of the event stays as it is.
+ */
 export interface CalendarEventPatch {
   title?: string;
   description?: string | null;
@@ -53,12 +58,14 @@ export interface CalendarEventPatch {
   timezone: string;
 }
 
+/** The provider's handle on an event that was just written. */
 export interface CalendarEvent {
   id: string;
   /** Link to the event on the provider's site, when it returns one. */
   url: string | null;
 }
 
+/** An event as read back from the calendar, with what the tools need to show or move it. */
 export interface CalendarEventSummary extends CalendarEvent {
   /**
    * Empty when the event is private and the shared permission is the one hiding the
@@ -91,6 +98,7 @@ export interface CalendarEventSummary extends CalendarEvent {
   seriesId: string | null;
 }
 
+/** A date range to list events from. */
 export interface CalendarSearch {
   /** ISO instant to search from. */
   from: string;
@@ -103,24 +111,62 @@ export interface CalendarSearch {
   limit: number;
 }
 
+/**
+ * A calendar the tools can read and write.
+ *
+ * Every method's `timeoutMs` is the TOTAL budget for the operation, authentication
+ * included. It is passed down from the message's `Deadline`: no caps are set here, which
+ * is the trap that already cost us a phase (see docs/operations.md).
+ */
 export interface CalendarClient {
   readonly name: string;
   /**
-   * `timeoutMs` is the TOTAL budget for the operation, authentication included. It is
-   * passed down from the message's `Deadline`: no caps are set here, which is the trap
-   * that already cost us a phase (see §11 of ARCHITECTURE.md).
+   * Creates an event.
+   *
+   * @param input - The event, already resolved by the code.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The new event's id and link.
    */
   createEvent(input: CalendarEventInput, timeoutMs: number): Promise<CalendarEvent>;
+  /**
+   * Lists the events in a range, with series expanded into occurrences.
+   *
+   * @param search - The range and the maximum number of events.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The events in start order, cancelled ones left out.
+   */
   listEvents(search: CalendarSearch, timeoutMs: number): Promise<CalendarEventSummary[]>;
+  /**
+   * Reads one event by id.
+   *
+   * @param eventId - The provider's id, of an occurrence or of a series.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The event, or null when it no longer exists.
+   */
   getEvent(eventId: string, timeoutMs: number): Promise<CalendarEventSummary | null>;
+  /**
+   * Changes only the fields present in the patch.
+   *
+   * @param eventId - The provider's id, of an occurrence or of a series.
+   * @param patch - The fields to change; absent ones are left alone.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   * @return The updated event's id and link.
+   */
   updateEvent(
     eventId: string,
     patch: CalendarEventPatch,
     timeoutMs: number,
   ): Promise<CalendarEvent>;
+  /**
+   * Deletes an event.
+   *
+   * @param eventId - The provider's id, of an occurrence or of a series.
+   * @param timeoutMs - Total budget for the operation, authentication included.
+   */
   deleteEvent(eventId: string, timeoutMs: number): Promise<void>;
 }
 
+/** A failed calendar operation, with a message the model can relay and the HTTP status. */
 export class CalendarError extends Error {
   constructor(
     message: string,

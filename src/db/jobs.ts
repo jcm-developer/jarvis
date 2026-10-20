@@ -2,7 +2,7 @@ import type { Db } from './client';
 import type { JobRow } from './types';
 
 /**
- * The deferred-job queue (phase 17).
+ * @fileoverview The deferred-job queue (phase 17).
  *
  * The queue exists because some work does not fit inside a message and never will:
  * downloading a page is seconds of somebody else's latency, and the turn has 27 s to
@@ -27,13 +27,20 @@ const MAX_ATTEMPTS = 3;
  */
 const STALE_MS = 15 * 60 * 1000;
 
+/** A job as queued from a turn, before the database fills in its state and dates. */
 export interface NewJob {
   userId: string;
   kind: JobRow['kind'];
   payload: Record<string, unknown>;
 }
 
-/** Queued from inside a turn. The answer arrives on some later tick. */
+/**
+ * Queues a job from inside a turn. The answer arrives on some later tick.
+ *
+ * @param db - The database client.
+ * @param job - The owner, kind and payload of the job.
+ * @return The stored row.
+ */
 export async function enqueueJob(db: Db, job: NewJob): Promise<JobRow> {
   return db.insert<JobRow>('jobs', {
     user_id: job.userId,
@@ -46,7 +53,7 @@ export async function enqueueJob(db: Db, job: NewJob): Promise<JobRow> {
  * Takes up to `limit` eligible jobs and marks them as running.
  *
  * Two steps because PostgREST cannot open a transaction: a select for the candidates and
- * one conditional update per row. The condition is the whole point — `state=eq.pending`
+ * one conditional update per row. The condition is the whole point: `state=eq.pending`
  * in the filter means the update only touches a row nobody else has taken, and a loser
  * gets an empty array back rather than a second copy of the same job. Without a
  * transaction that is as close to a real claim as this client gets.
@@ -54,6 +61,12 @@ export async function enqueueJob(db: Db, job: NewJob): Promise<JobRow> {
  * `attempts` is incremented HERE and not when the job finishes. A job whose fetch hangs
  * long enough to get the whole tick cancelled would otherwise never count a try, and a
  * URL that always times out would be retried for ever, every five minutes.
+ *
+ * @param db - The database client.
+ * @param userId - Whose queue to claim from.
+ * @param now - The current time; only jobs whose `run_after` has passed are eligible.
+ * @param limit - The most jobs to claim.
+ * @return The jobs this call actually claimed, already marked as running.
  */
 export async function claimJobs(
   db: Db,
@@ -94,8 +107,13 @@ export async function claimJobs(
  *
  * Runs before claiming, and it is not a nicety: without it a single cancelled tick
  * leaves the job 'running' for ever, and "I'll tell you later" becomes a lie with no
- * trace in the logs. One that has used up its attempts goes straight to dead — it has
+ * trace in the logs. One that has used up its attempts goes straight to dead: it has
  * already had its tries, and one of them took the tick down with it.
+ *
+ * @param db - The database client.
+ * @param userId - Whose queue to recover.
+ * @param now - The current time, against which `STALE_MS` is measured.
+ * @return How many abandoned rows were found (requeued or killed).
  */
 export async function recoverStaleJobs(db: Db, userId: string, now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - STALE_MS).toISOString();
@@ -138,28 +156,44 @@ export async function recoverStaleJobs(db: Db, userId: string, now: Date): Promi
   return stale.length;
 }
 
-/** The job is done and will not run again. */
+/**
+ * Marks the job as done so it never runs again.
+ *
+ * @param db - The database client.
+ * @param jobId - The finished job.
+ */
 export async function finishJob(db: Db, jobId: string): Promise<void> {
   await db.update('jobs', { id: `eq.${jobId}` }, { state: 'done', last_error: null });
 }
 
 /**
- * The job failed in a way another attempt cannot fix, so it gives up now.
+ * Marks the job as dead: it failed in a way another attempt cannot fix, so it gives up
+ * now.
  *
  * Separate from `failJob` because the two failures are not the same shape: a site that
  * is down deserves another go, and a 404 will still be a 404 in ten minutes. Retrying
  * what cannot change is three wasted ticks and a message half an hour late.
+ *
+ * @param db - The database client.
+ * @param jobId - The job to kill.
+ * @param error - Why it failed; stored, cut to 500 characters.
  */
 export async function killJob(db: Db, jobId: string, error: string): Promise<void> {
   await db.update('jobs', { id: `eq.${jobId}` }, { state: 'dead', last_error: error.slice(0, 500) });
 }
 
 /**
- * The job failed. It either waits for another go or gives up for good.
+ * Records a failed attempt: the job either waits for another go or gives up for good.
  *
  * The backoff grows with the attempt because the usual reason for a failure here is a
  * site that is down or rate-limiting us, and hammering it on the very next tick is how a
  * temporary block turns into a permanent one.
+ *
+ * @param db - The database client.
+ * @param job - The job that failed, with its attempts as counted at claim time.
+ * @param error - Why it failed; stored, cut to 500 characters.
+ * @param now - The current time, from which the backoff is counted.
+ * @return 'retry' when it was requeued, 'dead' when it ran out of attempts.
  */
 export async function failJob(
   db: Db,

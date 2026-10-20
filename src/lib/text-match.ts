@@ -1,5 +1,5 @@
 /**
- * Loose matching of what he says against what the calendar says.
+ * @fileoverview Loose matching of what he says against what the calendar says.
  *
  * This replaced Google's own `q`, which matches whole words: asked for "peluquero", it
  * did not find an event titled "Peluquería", and the model reported with total
@@ -26,7 +26,12 @@ const MIN_ROOT = 5;
  */
 const MAX_ENDING = 3;
 
-/** Lowercase, no accents, punctuation turned into spaces. */
+/**
+ * Folds text for comparison: lowercase, no accents, punctuation turned into spaces.
+ *
+ * @param text - Free text, from him or from a stored row.
+ * @return The folded text, words separated by single spaces.
+ */
 export function normalize(text: string): string {
   return text
     .normalize('NFD')
@@ -37,11 +42,14 @@ export function normalize(text: string): string {
 }
 
 /**
- * The alternatives in a query, each one a list of words that must all appear.
+ * Splits a query into alternatives, each one a list of words that must all appear.
  *
  * Commas and bars separate alternatives so the model can send the synonyms it would
- * otherwise try one per round —"peluquería, peluquero, barbero"— and it only has three
+ * otherwise try one per round ("peluquería, peluquero, barbero"), and it only has three
  * rounds. An alternative made only of stopwords is dropped, not turned into match-all.
+ *
+ * @param query - The search text the model sent.
+ * @return The normalized alternatives, without stopwords; empty when nothing is left.
  */
 export function parseQuery(query: string): string[][] {
   return query
@@ -50,7 +58,13 @@ export function parseQuery(query: string): string[][] {
     .filter((words) => words.length > 0);
 }
 
-/** Whether any alternative has all its words somewhere in `text`. */
+/**
+ * Checks whether any alternative has all its words somewhere in `text`.
+ *
+ * @param alternatives - The parsed query, as returned by `parseQuery`.
+ * @param text - The stored text to search, such as an event title.
+ * @return True when at least one alternative matches word by word, by shared root.
+ */
 export function matchesQuery(alternatives: string[][], text: string): boolean {
   const tokens = normalize(text).split(' ').filter(Boolean);
   return alternatives.some((words) =>
@@ -79,6 +93,13 @@ export const EMPTY_SEARCH_NOTE =
   'otras. Antes de decirle que no está, prueba con otras palabras que pudo usar; si ' +
   'tampoco sale, dile qué has buscado, no "no tienes ninguno".';
 
+/**
+ * Checks whether two normalized words are forms of the same word.
+ *
+ * @param a - A word from the query.
+ * @param b - A word from the searched text.
+ * @return True when they are equal, one extends the other, or they share a long root.
+ */
 function sameWord(a: string, b: string): boolean {
   if (a === b) return true;
   const shorter = Math.min(a.length, b.length);

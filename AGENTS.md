@@ -1,0 +1,182 @@
+# AGENTS.md
+
+Entry point for every AI agent working in this repository. It is always loaded, so it stays
+short: what Jarvis is, the rules that apply to every task, where the rest of the knowledge
+lives, and how to keep that knowledge current.
+
+## 1. How to work here
+
+1. **Read this file, then only what the task needs.** The documentation is split by scope
+   (Section 3). Open the docs for the area you are touching before writing code; do not read
+   everything.
+2. **Read the why before proposing a redesign.** Many things that look improvable are the way
+   they are for a reason already written down in [docs/decisions.md](docs/decisions.md) or in
+   the domain doc. Check there first.
+3. **The code is ground truth.** When a doc and the code disagree, trust the code and fix the
+   doc (Section 4). Do not invent directories, layers or conventions.
+4. **Leave the docs as current as the code** (Section 4). A task is not done while a doc still
+   describes the old behaviour.
+
+## 2. Project
+
+Jarvis is a personal assistant you talk to over Telegram (text, voice notes, photos) or from
+a web voice page. An LLM agent decides which tools to run (tasks, alerts, Google Calendar,
+memories, books, projects, web search) and answers in Spanish. A cron makes it proactive:
+reminders, a daily briefing, appointment heads-ups, a weekly review.
+
+**Single user** (a short whitelist at most). Not multi-tenant.
+
+| Layer | Technology |
+|---|---|
+| Runtime | Cloudflare Workers, **free plan**, `hono` as the only runtime dependency |
+| Database | Supabase (Postgres over PostgREST, hand-written client) |
+| Ephemeral state | Cloudflare KV (`STATE` binding) |
+| LLM | OpenAI `gpt-6-luna` behind `src/llm/` (Groq and NVIDIA also supported) |
+| Speech | OpenAI Whisper (STT) and OpenAI TTS, Workers AI as alternatives |
+| Calendar | Google Calendar via a service account |
+| Search / reading | Tavily (search), Jina Reader (pages) |
+| Deploy | Cloudflare Workers Builds: every push to `main` deploys to production |
+
+```
+jarvis/
+├── AGENTS.md          # This file: global rules, doc map, doc maintenance
+├── CLAUDE.md          # Imports AGENTS.md for Claude Code; holds no rules
+├── README.md          # Human introduction and quick start
+├── docs/              # All project knowledge, see Section 3
+├── src/               # The Worker (file map in docs/architecture.md)
+├── supabase/          # schema.sql: idempotent, re-run to migrate
+├── scripts/           # logo.mjs (icons), check-docs.mjs (doc gate)
+├── assets/            # Logo and app icons
+└── wrangler.toml      # Worker config: vars, bindings, cron
+```
+
+## 3. Documentation map
+
+Each kind of fact has exactly one home. Read the home before working in its area; update it
+when the area changes.
+
+| Home | Owns | Read it when |
+|---|---|---|
+| `AGENTS.md` | Global rules, doc map, doc maintenance, workflow | Always (auto-loaded) |
+| [docs/architecture.md](docs/architecture.md) | Request flow, file map, provider layers, agent loop, tool contract and catalogue, system prompt, confirmations, security | Touching the core, adding a file, a tool or a provider |
+| [docs/code-style.md](docs/code-style.md) | Language, naming, comments, Google-style docblocks, TypeScript rules | Writing or editing any code |
+| [docs/database.md](docs/database.md) | Tables, columns, invariants, history storage, migrations | Touching `supabase/` or `src/db/` |
+| [docs/operations.md](docs/operations.md) | Env vars and secrets, bindings, KV keys, deploy, free-plan limits, time budget, logs, testing, troubleshooting | Env vars, budgets, deploy, debugging, testing |
+| [docs/setup.md](docs/setup.md) | Setting up a deployment from scratch, per-integration setup | Setup or onboarding questions |
+| [docs/decisions.md](docs/decisions.md) | Why the structural choices were made (decision log) | Proposing a structural change |
+| [docs/roadmap.md](docs/roadmap.md) | Phases: done, pending, dropped, and the design of pending ones | Starting or closing a phase |
+| `docs/domains/*.md` | How each feature works: purpose, files, data, flow, invariants, gotchas | Touching that feature (table below) |
+
+**Domains** (`docs/domains/`):
+
+| File | Covers |
+|---|---|
+| [tasks.md](docs/domains/tasks.md) | Tasks and alerts (`kind`), recurrence, snooze buttons |
+| [dates.md](docs/domains/dates.md) | The date rule: guardrails that correct the model's dates, relative delays, named periods, local time |
+| [calendar.md](docs/domains/calendar.md) | Google Calendar tools, auth, recurrence and scope, categories, name search |
+| [agenda.md](docs/domains/agenda.md) | Free slots, overlap warning, `what_now` |
+| [cron.md](docs/domains/cron.md) | The tick: reminders, appointment heads-ups, daily briefing, weekly review |
+| [jobs.md](docs/domains/jobs.md) | Deferred jobs queue (claim, retry, dead) |
+| [search.md](docs/domains/search.md) | Web search (`search_web`) and page reading (`read_url`) |
+| [memory.md](docs/domains/memory.md) | Long-term memories and the conversation history window |
+| [past.md](docs/domains/past.md) | Asking about the past: loose matching, periods, last/next/pattern, `search_history` |
+| [books.md](docs/domains/books.md) | The reading log and recommendations |
+| [projects.md](docs/domains/projects.md) | The project register injected into the prompt |
+| [inputs.md](docs/domains/inputs.md) | Voice notes (STT) and photos (vision) arriving over Telegram |
+| [voice-channel.md](docs/domains/voice-channel.md) | The web voice page, TTS, `send_to_telegram` |
+
+## 4. Keeping the docs current
+
+The docs are only useful while they match the code. Treat them as part of the change, never
+as follow-up work. **Every change that alters behaviour, structure, configuration or a rule
+updates its docs in the same change.**
+
+| When you... | Update |
+|---|---|
+| Add, rename or delete a file under `src/` | The file map in `docs/architecture.md` |
+| Add, remove or change a tool (name, params, confirmation, availability) | The catalogue in `docs/architecture.md` and the owning domain doc |
+| Add or change a table, column, constraint or index | `supabase/schema.sql` and `docs/database.md` (plus the domain doc if the meaning changes) |
+| Change how a feature flows, an invariant, a cap or a constant that a doc names | The owning `docs/domains/*.md` |
+| Add an env var, secret, binding or KV key; change deploy or a budget | `docs/operations.md` (and `docs/setup.md` if it needs a setup step) |
+| Add or switch a provider | `docs/architecture.md` (provider layers) and `docs/operations.md` |
+| Change the system prompt's structure or rules | `docs/architecture.md` (system prompt) and the domain doc whose rule it is |
+| Make a structural decision or reverse one | Append an entry to `docs/decisions.md` |
+| Start, finish or drop a phase | `docs/roadmap.md`, and the README status line when it finishes |
+| Add a new feature area | A new `docs/domains/<area>.md` and its row in Section 3 |
+| Change a rule or convention | This file or `docs/code-style.md`, whichever owns it |
+
+**How to write them.**
+- **One fact, one home.** Elsewhere, link to it; never copy it. Duplicates are what drift.
+- **Verify before writing.** Check every claim against the code. Replace a stale statement;
+  never append a contradicting one next to it.
+- **Write what the code cannot say:** purpose, invariants, the why, cross-file flows, what
+  failed in production. Do not restate what a signature or a file name already tells.
+- **Point by path and symbol, never by line number** (`src/cron/index.ts` → `runScheduled`),
+  so a reference survives edits. Code comments point to docs by path, never by section number.
+- **Domain docs keep one template:** Purpose, Key files, Data, Flow, Invariants, Gotchas,
+  Related. Keep each under ~250 lines; split by sub-area when it grows past that.
+- **This file stays under ~250 lines.** Detail goes to the scoped docs.
+- English, no em dash (U+2014), same tone as the rest.
+
+**Before calling a task done:** search the docs for every file and symbol you touched
+(`grep -rn "<name>" AGENTS.md README.md docs`) and fix whatever no longer holds. Then run
+`npm run check:docs`: it fails on an em dash in the docs, a broken relative link, a file under
+`src/` missing from the file map, a mapped file that no longer exists, a registered tool
+missing from the catalogue, an env var missing from `docs/operations.md`, or a code comment
+pointing to a doc that does not exist. If you find a stale section while working nearby, fix
+it or flag it.
+
+## 5. Rules for every task
+
+- **Zero new dependencies.** Only `hono`. Supabase and LLM clients are hand-written on
+  purpose; do not add SDKs (`docs/decisions.md`).
+- **Everything external sits behind an interface in its directory.** Switching provider is an
+  env var (`docs/architecture.md`).
+- **Tool errors never reach the user as exceptions.** Handlers return `{ ok: false, error }`
+  so the model corrects itself on the next iteration.
+- **Every external call asks the `Deadline` for its cap** (`src/lib/deadline.ts`), never sets
+  its own. `waitUntil()` is cancelled silently past its margin (`docs/operations.md`).
+- **No new KV writes per message.** The free plan gives 1,000 a day and the `update_id`
+  dedupe already spends one per message. What must persist goes to Supabase.
+- **Plain text replies.** Telegram does not render our markdown; `**bold**` and backticks
+  show up as garbage in the chat.
+- **The model does not compute dates.** Date, time and time zone go into the system prompt;
+  relative dates are resolved in the handlers (`docs/domains/dates.md`).
+- **Volatile content goes at the end of the system prompt.** It breaks the provider's prefix
+  cache otherwise, and the load is ~97% input tokens.
+- **What the system cannot afford is enforced in code**, not asked of the model in the
+  prompt. The prompt is help, not control.
+- **Language:** code, comments and docs in English; Spanish only for product text (Telegram
+  and voice replies, system prompt, tool descriptions, `error` strings to the model).
+- **Every export carries a Google-style JSDoc docblock** (`@param`, `@return`, never
+  `@returns`), no em dash in comments. Format and examples in `docs/code-style.md`.
+- **No loose `TODO` comments:** do it, or add it to `docs/roadmap.md`.
+
+## 6. Workflow
+
+- **Phases.** The roadmap lives in [docs/roadmap.md](docs/roadmap.md). "El siguiente punto"
+  or "continuamos" means the next pending phase in that table. Closing a phase updates the
+  code, the roadmap row, the owning domain doc and the README status line.
+- **Gate before calling a task done:**
+  1. `npm run typecheck`, always. It is the deploy gate: Workers Builds runs it and a push that
+     does not compile is not deployed, so the bot silently stays on the previous version.
+  2. `npm run check:docs`.
+  3. For delicate logic (history, windows, budgets, dates, intervals), the scratch test
+     pattern in `docs/operations.md` (compile the module with `npx tsc` into the scratchpad and
+     exercise it from a `.mjs` with a `Db` double). It has caught real bugs; do not skip it.
+- **No credentials locally.** There is no `.dev.vars`, so nothing can be tested against
+  Supabase, Telegram or Google from here. If something can only be validated in production,
+  say so plainly.
+- **Commits:** only when asked; never push unless asked. English, one line, no body,
+  Conventional Commits in lower case and imperative with one of three prefixes: `feat:` (new
+  functionality), `fix:` (something that was wrong), `chore:` (everything else: deps, config,
+  tooling, docs). The subject states the effect, not the file touched:
+  `fix: share one time budget across audio download, stt and llm calls`. Commits before
+  August 2026 are in Spanish with a body; that is history, not a pattern.
+- **Branching:** `main` is the working branch and every push deploys to production. That is
+  deliberate: no branches or PRs unless asked.
+
+## 7. Communication
+
+- Reply to the user **in Spanish**, concisely. No filler.
+- Say plainly what was verified and what was not (see "No credentials locally").

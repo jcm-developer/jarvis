@@ -17,14 +17,14 @@ import type { ToolContext, ToolDefinition, ToolResult } from './types';
 import { optionalInt, optionalString } from './types';
 
 /**
- * The two tools that cross the calendar with the task list: free slots (Phase 8) and
+ * @fileoverview The two tools that cross the calendar with the task list: free slots (Phase 8) and
  * "what should I do now?" (Phase 9).
  *
- * They live together, and apart from calendar.ts, because they share the same idea —
- * the one this project keeps coming back to: **the model asks, the code computes**. A
+ * They live together, and apart from calendar.ts, because they share the same idea (the
+ * one this project keeps coming back to): **the model asks, the code computes**. A
  * free slot and the minutes left until the next appointment are hour arithmetic, and
  * that is what an LLM gets wrong without raising any error: it invents a plausible
- * gap and reports it as confidently as when it gets it right.
+ * gap and reports it as confidently as when it gets it right. See docs/domains/agenda.md.
  */
 
 /** Longest range a slot search may span. Beyond this it becomes bulk reading. */
@@ -48,6 +48,10 @@ const TASK_SCAN_LIMIT = 25;
 /** How many get suggested. Dumping the whole list is what makes it stop being useful. */
 const MAX_SUGGESTIONS = 3;
 
+/**
+ * Tool `find_free_slots`: the free gaps in the calendar over a range of days, computed
+ * here so the model never subtracts hours itself.
+ */
 export const findFreeSlots: ToolDefinition = {
   name: 'find_free_slots',
   description:
@@ -206,6 +210,10 @@ export const findFreeSlots: ToolDefinition = {
   },
 };
 
+/**
+ * Tool `what_now`: the free time until the next appointment crossed with the pending tasks
+ * that make sense today.
+ */
 export const whatNow: ToolDefinition = {
   name: 'what_now',
   description:
@@ -275,12 +283,18 @@ export const whatNow: ToolDefinition = {
 };
 
 /**
- * What makes sense to suggest right now, in order.
+ * Picks what makes sense to suggest right now, in order.
  *
  * Same criteria as the briefing, for the same reason: what is overdue, what is due
  * today, and what matters with no date on it. A task with neither a date nor a
- * priority stays out — that is the inventory, not the day — and dumping the whole
+ * priority stays out (that is the inventory, not the day), and dumping the whole
  * thing is what makes the user stop asking.
+ *
+ * @param tasks - Pending tasks, already sorted by due date and priority.
+ * @param now - The current instant.
+ * @param endOfDay - The end of the user's local day.
+ * @return Overdue tasks, then those due today, then high-priority undated ones, each with
+ *     the reason it was picked.
  */
 function whatFitsNow(
   tasks: TaskRow[],
@@ -305,13 +319,19 @@ function whatFitsNow(
 }
 
 /**
- * What is going on right now and what comes next, today.
+ * Reads what is going on right now and what comes next, today.
  *
- * Returns null when the calendar cannot be read, and that does NOT abort the tool:
+ * It returns null when the calendar cannot be read, and that does NOT abort the tool:
  * it is the same split as in the cron, where every job carries its own try so that
  * one failure does not leave the user without the other. On a "what should I do?",
  * losing the tasks because Google returned a 500 would trade a useful answer for an
  * error.
+ *
+ * @param now - The current instant.
+ * @param endOfDay - The end of the user's local day.
+ * @param ctx - The tool context, for the deadline, env and time zone.
+ * @return The current and next appointments plus the all-day entries, or null when the
+ *     calendar could not be read.
  */
 async function todaysAgenda(
   now: Date,
@@ -377,14 +397,27 @@ async function todaysAgenda(
 }
 
 /**
+ * Returns the title the model sees for an event.
+ *
  * A private event arrives with no title, and saying so keeps the model from making up
  * what the slot is about. Same convention as list_events.
+ *
+ * @param event - The event to name.
+ * @return Its title, or an explicit note that it is private.
  */
 function titleOf(event: CalendarEventSummary): string {
   return event.title || '(sin título: la cita es privada)';
 }
 
-/** 'hoy', 'mañana' or 'jueves, 21 de agosto'. Nobody says "2026-08-21". */
+/**
+ * Names a day the way a person would: 'hoy', 'mañana' or 'jueves, 21 de agosto'. Nobody
+ * says "2026-08-21".
+ *
+ * @param date - The local day as 'YYYY-MM-DD'.
+ * @param now - The current instant.
+ * @param timezone - The user's IANA time zone.
+ * @return The day label in Spanish, or the bare date if it cannot be parsed.
+ */
 function dayLabel(date: string, now: Date, timezone: string): string {
   if (date === localNow(now, timezone).date) return 'hoy';
   if (date === localTomorrow(now, timezone)) return 'mañana';

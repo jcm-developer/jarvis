@@ -4,11 +4,12 @@ import type { ToolContext } from './types';
 import { optionalInt } from './types';
 
 /**
- * What has to be corrected in the model's output before anything gets written.
+ * @fileoverview What has to be corrected in the model's output before anything gets
+ * written (see docs/domains/dates.md).
  *
  * This lived inside tasks.ts until create_event needed the very same corrections. The
- * lesson from the test phase —a rule the model follows voluntarily is not a
- * guarantee— applies to an appointment exactly as much as to a task, and keeping two
+ * lesson from the test phase (a rule the model follows voluntarily is not a
+ * guarantee) applies to an appointment exactly as much as to a task, and keeping two
  * copies of this would guarantee they drifted apart immediately.
  */
 
@@ -18,6 +19,7 @@ export const MAX_OFFSET_MINUTES = 525_600;
 /** Slack forgiven to the model before a relative deadline gets corrected. */
 export const DRIFT_TOLERANCE_MS = 10 * 60 * 1000;
 
+/** Shared schema description for the `*_in_minutes` fields, in the model's language. */
 export const OFFSET_HINT =
   'Minutos desde ahora, para cuando el usuario habla en relativo ("en 5 minutos", ' +
   '"dentro de media hora"). Preferible a calcular la fecha tú. Manda esto o el ISO, no ambos.';
@@ -29,12 +31,18 @@ export const OFFSET_HINT =
  * minutes" as ISO forces it into calendar arithmetic, and that is what it fails at:
  * it got the time right and wrote tomorrow's date, copied from another task in the
  * history. The offset is computed by the Worker, which does know what time it is.
+ *
+ * @param args - The raw arguments the model sent.
+ * @param field - The name of the minutes field to read.
+ * @return The instant that many minutes from now as ISO, or null when the field is absent.
+ * @throws ToolValidationError When the field is not a number or is out of range.
  */
 export function resolveOffset(args: Record<string, unknown>, field: string): string | null {
   const minutes = optionalInt(args, field, 1, MAX_OFFSET_MINUTES);
   return minutes === null ? null : new Date(Date.now() + minutes * 60_000).toISOString();
 }
 
+/** The two dates of a task, as ISO strings: the deadline and its own alert time. */
 export interface Deadlines {
   dueAt: string | null;
   remindAt: string | null;
@@ -50,6 +58,10 @@ export interface Deadlines {
  *
  * Correction only kicks in past a ten-minute deviation: if the model got it right,
  * there is nothing to touch.
+ *
+ * @param chosen - The dates the model sent, already parsed.
+ * @param ctx - The tool context, for the user's message and time zone.
+ * @return The dates to store, corrected where they disagree with the message.
  */
 export function honourUserDeadlines(chosen: Deadlines, ctx: ToolContext): Deadlines {
   const minutes = parseRelativeMinutes(ctx.userMessage);
@@ -74,12 +86,17 @@ export function honourUserDeadlines(chosen: Deadlines, ctx: ToolContext): Deadli
 }
 
 /**
- * The same correction for a single instant.
+ * Applies the same correction to a single instant.
  *
  * An appointment has no due-date/reminder pair like a task does: it starts at a time
  * and that is it. The split `honourUserDeadlines` makes between the two fields does
- * not apply here, but both corrections —the message's relative delay and the day the
- * model makes up— do.
+ * not apply here, but both corrections (the message's relative delay and the day the
+ * model makes up) do.
+ *
+ * @param chosen - The instant the model sent, as ISO, or null.
+ * @param ctx - The tool context, for the user's message and time zone.
+ * @param field - The argument name, for the correction log.
+ * @return The instant to store, corrected where it disagrees with the message.
  */
 export function honourUserInstant(
   chosen: string | null,
@@ -91,6 +108,14 @@ export function honourUserInstant(
   return correctDay(chosen, ctx, field);
 }
 
+/**
+ * Replaces the model's date with "now plus the minutes the user said" unless it is close.
+ *
+ * @param minutes - The relative delay parsed from the user's message.
+ * @param chosen - The model's date as ISO, or null.
+ * @param field - The argument name, for the correction log.
+ * @return The model's date when within tolerance, otherwise the corrected one.
+ */
 function applyOffset(minutes: number, chosen: string | null, field: string): string {
   const target = Date.now() + minutes * 60_000;
   if (chosen !== null && Math.abs(new Date(chosen).getTime() - target) <= DRIFT_TOLERANCE_MS) {
@@ -100,14 +125,19 @@ function applyOffset(minutes: number, chosen: string | null, field: string): str
 }
 
 /**
- * When the user did not say which day they meant, the day is today.
+ * Moves the model's date to today (or tomorrow) when the user did not name a day.
  *
  * This is the case that took three attempts: the model gets the time right ("13:14",
- * "17:30") and writes tomorrow's date. Here its time is respected —that is the part
- * it does well— and the day is swapped for the one the user had in mind.
+ * "17:30") and writes tomorrow's date. Here its time is respected (that is the part
+ * it does well) and the day is swapped for the one the user had in mind.
  *
  * If the message does name another day ("on Thursday", "on 19 September"), nothing is
  * touched: there the day is theirs and we have nothing to add.
+ *
+ * @param chosen - The model's date as ISO, or null.
+ * @param ctx - The tool context, for the user's message and time zone.
+ * @param field - The argument name, for the correction log.
+ * @return The date to store, or null when the model sent none.
  */
 function correctDay(chosen: string | null, ctx: ToolContext, field: string): string | null {
   if (chosen === null) return null;
@@ -137,6 +167,15 @@ function correctDay(chosen: string | null, ctx: ToolContext, field: string): str
   return correct(field, chosen, target, { user_time_of_day: `${clock.hour}:${clock.minute}` });
 }
 
+/**
+ * Logs a correction and returns the corrected date.
+ *
+ * @param field - The argument name being corrected.
+ * @param chosen - What the model had sent.
+ * @param target - The instant that replaces it.
+ * @param detail - What in the user's message justified the correction.
+ * @return The target as ISO.
+ */
 function correct(
   field: string,
   chosen: string | null,
@@ -163,6 +202,9 @@ function correct(
  *
  * The prompt forbids titles like "Recordar llamar a David" and the model writes them
  * anyway. The task is calling David; remembering it is what the cron does.
+ *
+ * @param title - The title the model sent.
+ * @return The title without the leading "recordar"/"avisar" phrasing, capitalised.
  */
 export function cleanTitle(title: string): string {
   const cleaned = title.replace(

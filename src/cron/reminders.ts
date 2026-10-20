@@ -14,7 +14,7 @@ import type { InlineKeyboardButton, TelegramClient } from '../telegram/client';
 import { SNOOZE_OPTIONS, snoozeData } from '../tools/snooze';
 
 /**
- * Reminders for tasks falling due.
+ * @fileoverview Reminders for tasks falling due.
  *
  * There are two classes of alert and they cannot be held to the same standard:
  *
@@ -44,6 +44,7 @@ const DUE_HORIZON_MS = 60 * 60 * 1000;
 /** Per-run cap: a backlog of overdue tasks must not arrive as an avalanche. */
 const MAX_PER_RUN = 10;
 
+/** Everything one user's reminder run needs from the cron tick. */
 export interface ReminderDeps {
   db: Db;
   telegram: TelegramClient;
@@ -51,7 +52,12 @@ export interface ReminderDeps {
   now: Date;
 }
 
-/** Returns how many tasks were announced. */
+/**
+ * Announces the user's tasks and alerts that are falling due, in a single message.
+ *
+ * @param deps - The tick's clients, the target user and the current time.
+ * @return How many tasks were announced.
+ */
 export async function sendDueReminders(deps: ReminderDeps): Promise<number> {
   const { db, telegram, target, now } = deps;
 
@@ -61,8 +67,8 @@ export async function sendDueReminders(deps: ReminderDeps): Promise<number> {
     reminded_at: 'is.null',
   };
 
-  // Two queries in parallel instead of one with `or`: the two sets are disjoint —one
-  // requires remind_at, the other requires it to be null— so there is nothing to
+  // Two queries in parallel instead of one with `or`: the two sets are disjoint (one
+  // requires remind_at, the other requires it to be null), so there is nothing to
   // deduplicate, and each filter uses syntax already proven elsewhere in the code.
   //
   // `lte` never matches a null column, so tasks with no date drop out on their own,
@@ -120,8 +126,13 @@ export async function sendDueReminders(deps: ReminderDeps): Promise<number> {
  * up with alerts already delivered and they took the briefing's limited slots away from
  * what was genuinely left to do.
  *
- * **A task only gets `reminded_at`.** The alert is not the point of it —paying the bill
- * is— so it stays open until the user says otherwise.
+ * **A task only gets `reminded_at`.** The alert is not the point of it (paying the bill
+ * is), so it stays open until the user says otherwise.
+ *
+ * @param db - The database client.
+ * @param tasks - The rows that just went out in the alert.
+ * @param now - The tick's current time, stamped as `reminded_at`.
+ * @param timezone - The user's time zone, needed to advance recurring alerts.
  */
 async function markAnnounced(
   db: Db,
@@ -133,7 +144,7 @@ async function markAnnounced(
 
   // A recurring alert is neither spent nor left open: it moves on. "La pastilla todos los
   // días a las nueve" is one row for ever, and closing it would leave the user creating
-  // it again tomorrow — the chore the frequency exists to remove.
+  // it again tomorrow: the chore the frequency exists to remove.
   const repeating = tasks.filter((task) => task.kind === 'reminder' && task.recurrence);
   const spent = tasks
     .filter((task) => task.kind === 'reminder' && !task.recurrence)
@@ -185,15 +196,18 @@ async function markAnnounced(
 }
 
 /**
- * The postpone buttons, and only when the message announces ONE task.
+ * Builds the postpone buttons, and only when the message announces ONE task.
  *
  * With three in the same message there is no way to tell which one "+10 min" is about:
  * the alternative is a row of buttons per task, which in a chat is a menu, and a menu is
- * what stops being read. On a multiple alert the answer stays where it always was —"mueve
- * la basura a mañana"— and the model has `update_task` for that.
+ * what stops being read. On a multiple alert the answer stays where it always was ("mueve
+ * la basura a mañana") and the model has `update_task` for that.
  *
  * The id travels in the `callback_data`, which is what keeps this from costing a KV write
  * per alert sent: see [tools/snooze.ts](../tools/snooze.ts).
+ *
+ * @param tasks - The tasks announced in the message.
+ * @return One row of snooze buttons, or undefined when there is more than one task.
  */
 function snoozeKeyboard(tasks: TaskRow[]): InlineKeyboardButton[][] | undefined {
   if (tasks.length !== 1) return undefined;
@@ -207,23 +221,18 @@ function snoozeKeyboard(tasks: TaskRow[]): InlineKeyboardButton[][] | undefined 
   ];
 }
 
-/** When this task is due to be announced: its own reminder, or its deadline. */
+/**
+ * Returns when this task is due to be announced: its own reminder, or its deadline.
+ *
+ * @param task - The task to place on the timeline.
+ * @return Epoch milliseconds, or 0 for a task with neither date.
+ */
 function alarmTime(task: TaskRow): number {
   const iso = task.remind_at ?? task.due_at;
   return iso ? new Date(iso).getTime() : 0;
 }
 
-/**
- * The alert's text, written the way a person would write it.
- *
- * The first version was a template —`Recordatorio: "X" venció a las 13:25`— and in the
- * chat it read like a system alarm: quotes around the title, the verb "expired" and the
- * time repeated even when it was the current one. An alert arriving at the requested time
- * is not a breach, so it is no longer announced as one.
- *
- * Composed here and not with the model: it costs zero tokens, it cannot invent a task,
- * and it does not depend on the LLM being available when the cron fires.
- */
+/** Openers for a single-task alert, so the same words do not open every reminder. */
 const OPENERS = ['Acuérdate de', 'No te olvides de', 'Oye, acuérdate de', 'Recuerda'];
 
 const COUNT_WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho'];
@@ -231,6 +240,22 @@ const COUNT_WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete
 /** Margin within which the time is "now" and does not need saying. */
 const IMMINENT_MS = 20 * 60 * 1000;
 
+/**
+ * Writes the alert's text the way a person would write it.
+ *
+ * The first version was a template (`Recordatorio: "X" venció a las 13:25`) and in the
+ * chat it read like a system alarm: quotes around the title, the verb "expired" and the
+ * time repeated even when it was the current one. An alert arriving at the requested time
+ * is not a breach, so it is no longer announced as one.
+ *
+ * Composed here and not with the model: it costs zero tokens, it cannot invent a task,
+ * and it does not depend on the LLM being available when the cron fires.
+ *
+ * @param tasks - The tasks to announce, already sorted by alarm time.
+ * @param timezone - The user's time zone.
+ * @param now - The tick's current time.
+ * @return The plain-text message ready to send.
+ */
 function buildReminderText(tasks: TaskRow[], timezone: string, now: Date): string {
   if (tasks.length === 1) {
     const task = tasks[0]!;
@@ -265,11 +290,17 @@ function isOverdue(task: TaskRow, now: Date): boolean {
 }
 
 /**
- * "a las 18:00", "ayer a las 09:00", "el 20 de agosto a las 09:00" or nothing.
+ * Returns the time phrase for a task: "a las 18:00", "ayer a las 09:00", "el 20 de agosto
+ * a las 09:00" or nothing.
  *
  * It returns nothing when the time adds nothing: when it falls inside the right-now
- * margin, or when the title already carries it —"Llamar a David a las seis" with an "a
- * las 13:25" appended is more confusing than just the title.
+ * margin, or when the title already carries it ("Llamar a David a las seis" with an "a
+ * las 13:25" appended is more confusing than just the title).
+ *
+ * @param task - The task being announced.
+ * @param timezone - The user's time zone.
+ * @param now - The tick's current time.
+ * @return The Spanish phrase, or null when the time is better left unsaid.
  */
 function whenSuffix(task: TaskRow, timezone: string, now: Date): string | null {
   if (!task.due_at) return null;
@@ -287,12 +318,23 @@ function whenSuffix(task: TaskRow, timezone: string, now: Date): string | null {
   return `el ${formatDayAndTime(due, timezone)}`;
 }
 
-/** "Llamar a David" -> "llamar a David", which is how it reads inside a sentence. */
+/**
+ * Lowercases the first letter: "Llamar a David" -> "llamar a David", which is how it reads
+ * inside a sentence.
+ *
+ * @param title - The task title.
+ * @return The title with its first character lowercased.
+ */
 function lowerFirst(title: string): string {
   return title.charAt(0).toLowerCase() + title.slice(1);
 }
 
-/** Cheap, stable hash. Only used to pick a phrase, nothing sensitive. */
+/**
+ * Computes a cheap, stable hash. Only used to pick a phrase, nothing sensitive.
+ *
+ * @param value - The string to hash, usually a task id.
+ * @return A number between 0 and 996.
+ */
 function hash(value: string): number {
   let total = 0;
   for (let i = 0; i < value.length; i++) total = (total + value.charCodeAt(i)) % 997;

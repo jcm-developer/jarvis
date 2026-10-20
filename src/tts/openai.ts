@@ -5,11 +5,11 @@ const ENDPOINT = 'https://api.openai.com/v1/audio/speech';
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 /**
- * Synthesis with OpenAI's API.
+ * Synthesizes speech with OpenAI's API.
  *
  * The default, and for the same reason the STT default is OpenAI: Spanish. The free
- * alternative inside Cloudflare is `workers-ai`, and it is a real alternative —see
- * src/tts/workers-ai.ts— but `melotts` has unresolved reports of rejecting `lang: "es"`
+ * alternative inside Cloudflare is `workers-ai`, and it is a real alternative (see
+ * src/tts/workers-ai.ts) but `melotts` has unresolved reports of rejecting `lang: "es"`
  * and `aura-2-es`, which is genuinely good, burns the free Neuron quota in about two
  * dozen replies a day. This one costs $15 per million characters, which at a few hundred
  * characters a reply is a rounding error, and reuses OPENAI_API_KEY.
@@ -23,6 +23,14 @@ export class OpenAISynthesizer implements Synthesizer {
     private readonly voice: string,
   ) {}
 
+  /**
+   * Synthesizes speech as MP3 through OpenAI's speech endpoint.
+   *
+   * @param text - The text to read out.
+   * @param [options] - The per-call cap, taken from the request's time budget.
+   * @return The MP3 audio.
+   * @throws TtsError When the key is rejected, the request fails or the audio is empty.
+   */
   async synthesize(text: string, options?: SynthesizeOptions): Promise<Speech> {
     let response: Response;
     try {

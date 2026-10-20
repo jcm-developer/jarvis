@@ -138,13 +138,15 @@ app.post('/webhook', async (c) => {
 });
 
 /**
- * Cron: briefing and reminders (Phase 5).
+ * Runs the cron tick: briefing and reminders (Phase 5).
  *
  * It is awaited instead of being handed to waitUntil: there is no response to return
  * here, so the short margin that forces the webhook's gymnastics does not exist.
  *
  * Failures are logged and swallowed. A throw would have Cloudflare mark the run as
  * failed, and it neither retries nor warns: it only dirties the metrics.
+ *
+ * @param env - The Worker environment.
  */
 async function scheduled(env: Env): Promise<void> {
   let config;
@@ -162,6 +164,7 @@ async function scheduled(env: Env): Promise<void> {
   }
 }
 
+/** The Worker's entry points: the Hono app for HTTP and the cron handler. */
 export default {
   fetch: app.fetch,
   scheduled: (_controller, env: Env) => scheduled(env),

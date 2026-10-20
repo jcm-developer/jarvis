@@ -5,12 +5,13 @@ import type { ToolDefinition, ToolResult } from './types';
 import { optionalString, requireString } from './types';
 
 /**
- * Searching what was said, beyond the window the model is replayed.
+ * @fileoverview Searching what was said, beyond the window the model is replayed (see
+ * docs/domains/past.md).
  *
  * The model sees the last HISTORY_WINDOW turns and nothing older, so "¿qué te dije el
  * martes del piso?" was answered from nothing: either "no lo sé" or, worse, a guess. The
- * whole conversation is already in `messages` (§5), so this is a read, not a feature
- * with storage of its own.
+ * whole conversation is already in `messages` (see docs/database.md), so this is a read,
+ * not a feature with storage of its own.
  *
  * `/reset` deletes the rows for real, and that is kept: what he asked to forget does not
  * come back through here.
@@ -20,7 +21,7 @@ import { optionalString, requireString } from './types';
 const DEFAULT_BACK_DAYS = 180;
 
 /**
- * Messages read to be matched here. Text only —no tool rows— at a few hundred characters
+ * Messages read to be matched here. Text only (no tool rows) at a few hundred characters
  * each, which keeps the parse far from the 10 ms of CPU.
  */
 const MAX_MESSAGES = 400;
@@ -33,12 +34,14 @@ const MAX_TEXT = 280;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The columns of a `messages` row this search reads. */
 interface HistoryRow {
   role: 'user' | 'assistant';
   content: string;
   created_at: string;
 }
 
+/** Tool that searches past conversation messages by loose keywords and period. */
 export const searchHistory: ToolDefinition = {
   name: 'search_history',
   description:

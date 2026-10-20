@@ -1,13 +1,16 @@
 /**
- * "El mes pasado", "esta semana", "en marzo": named ranges of days, resolved here.
+ * @fileoverview "El mes pasado", "esta semana", "en marzo": named ranges of days, resolved
+ * here.
  *
  * Until this existed the model turned them into `day` and `days` by itself, and it is
- * the same model that dates tasks to the wrong day (§7). Asked about "el mes pasado" on
- * 24 September it searched "el mes anterior a agosto". It picks the name, which it hears;
- * the code does the calendar, which it knows.
+ * the same model that dates tasks to the wrong day (see docs/domains/dates.md). Asked about
+ * "el mes pasado" on 24 September it searched "el mes anterior a agosto". It picks the name,
+ * which it hears; the code does the calendar, which it knows.
  */
+
 import { localNow, localWeekday, shiftDate, zonedInstant } from './localtime';
 
+/** The named periods the tools accept, as the model writes them (no accents, no spaces). */
 export const PERIODS = [
   'hoy',
   'ayer',
@@ -22,9 +25,13 @@ export const PERIODS = [
   'ano_pasado',
 ] as const;
 
+/** One of the named periods in `PERIODS`. */
 export type Period = (typeof PERIODS)[number];
 
-/** For the tool schemas, so every tool describes the same list in the same words. */
+/**
+ * Description of the period argument for the tool schemas, so every tool describes the same
+ * list in the same words.
+ */
 export const PERIOD_HINT =
   `Un rango con nombre, y yo calculo las fechas: ${PERIODS.join(', ')}; o un mes ` +
   'concreto como YYYY-MM ("en marzo" es el marzo más reciente que ya ha empezado). ' +
@@ -36,7 +43,14 @@ export interface DayRange {
   end: string;
 }
 
-/** The range a period names, or null when it is not one. */
+/**
+ * Resolves a named period or a 'YYYY-MM' month into local days.
+ *
+ * @param period - A name from `PERIODS` or a month as 'YYYY-MM'.
+ * @param now - The current instant.
+ * @param timezone - The user's IANA time zone.
+ * @return The range the period names, or null when it is not one.
+ */
 export function periodDays(period: string, now: Date, timezone: string): DayRange | null {
   const today = localNow(now, timezone).date;
   // Monday-based: 0 on Monday, 6 on Sunday.
@@ -76,7 +90,14 @@ export function periodDays(period: string, now: Date, timezone: string): DayRang
   return null;
 }
 
-/** The same range as instants: local midnight to local midnight. */
+/**
+ * Resolves a period into instants: local midnight to local midnight.
+ *
+ * @param period - A name from `PERIODS` or a month as 'YYYY-MM'.
+ * @param now - The current instant.
+ * @param timezone - The user's IANA time zone.
+ * @return The range as instants, end exclusive, or null when the period is not one.
+ */
 export function periodInstants(
   period: string,
   now: Date,
@@ -90,8 +111,15 @@ export function periodInstants(
 }
 
 /**
- * Local days from today to `instant`: negative in the past. Counted on calendar dates,
- * not on hours, so last night at 23:00 is "ayer" and not "hace 0 días".
+ * Counts the local days from today to `instant`: negative in the past.
+ *
+ * Counted on calendar dates, not on hours, so last night at 23:00 is "ayer" and not
+ * "hace 0 días".
+ *
+ * @param instant - The moment to measure.
+ * @param now - The current instant.
+ * @param timezone - The user's IANA time zone.
+ * @return The difference in calendar days.
  */
 export function daysFromToday(instant: Date, now: Date, timezone: string): number {
   const today = Date.parse(`${localNow(now, timezone).date}T00:00:00Z`);
@@ -100,10 +128,13 @@ export function daysFromToday(instant: Date, now: Date, timezone: string): numbe
 }
 
 /**
- * 'hace 26 días', 'mañana', 'dentro de 3 semanas'.
+ * Words a day offset in Spanish: 'hace 26 días', 'mañana', 'dentro de 3 semanas'.
  *
  * Written by the code and handed over with the date: "the last time was 26 days ago" is a
  * subtraction, and the model is the part of the system that does not subtract dates.
+ *
+ * @param days - Days from today, negative in the past (see `daysFromToday`).
+ * @return The offset as the model should repeat it.
  */
 export function relativeDays(days: number): string {
   if (days === 0) return 'hoy';
@@ -115,7 +146,14 @@ export function relativeDays(days: number): string {
   return days < 0 ? `hace ${amount}` : `dentro de ${amount}`;
 }
 
-/** A month that may have run off either end of the year: month 0 is last December. */
+/**
+ * Returns the days of a month that may have run off either end of the year: month 0 is
+ * last December.
+ *
+ * @param year - The calendar year.
+ * @param month - The month, 1-based; 0 and 13 roll into the adjacent years.
+ * @return The month as a day range, end exclusive.
+ */
 function monthRange(year: number, month: number): DayRange {
   const first = new Date(Date.UTC(year, month - 1, 1));
   const end = new Date(Date.UTC(year, month, 1));

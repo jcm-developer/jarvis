@@ -3,7 +3,7 @@ import type { Speech, Synthesizer } from './provider';
 import { TtsError } from './provider';
 
 /**
- * Synthesis with Workers AI, inside Cloudflare's own network.
+ * Synthesizes speech with Workers AI, inside Cloudflare's own network.
  *
  * The free alternative, and the accounting is the whole story. Both models are billed in
  * Neurons out of the free plan's 10,000 a day, and they are two orders of magnitude apart:
@@ -22,13 +22,21 @@ export class WorkersAiSynthesizer implements Synthesizer {
   constructor(
     private readonly ai: Env['AI'],
     readonly model: string,
-    /** A speaker name for aura, a language code for melotts. See `inputFor`. */
+    /** A speaker name for aura; melotts ignores it and uses `language`. See `inputFor`. */
     private readonly voice: string,
     private readonly language: string,
   ) {}
 
-  // Workers AI runs inside Cloudflare and does not accept an AbortSignal, so the time
-  // budget does not apply here — the same hole the STT side has.
+  /**
+   * Synthesizes speech with the Workers AI binding.
+   *
+   * Workers AI runs inside Cloudflare and does not accept an AbortSignal, so the time
+   * budget does not apply here: the same hole the STT side has.
+   *
+   * @param text - The text to read out.
+   * @return The MP3 audio.
+   * @throws TtsError When the binding call fails or returns no audio.
+   */
   async synthesize(text: string): Promise<Speech> {
     let result: unknown;
     try {
@@ -47,9 +55,14 @@ export class WorkersAiSynthesizer implements Synthesizer {
   }
 
   /**
+   * Builds the input object for the configured model.
+   *
    * The two models do not share an input schema, and pretending they do is how you get a
    * silent 8002. melotts takes `prompt` plus a language code; aura takes `text` plus a
    * speaker name and an explicit encoding.
+   *
+   * @param text - The text to read out.
+   * @return The model-specific input for `AI.run`.
    */
   private inputFor(text: string): Record<string, unknown> {
     if (this.model.includes('melotts')) {
@@ -64,14 +77,17 @@ interface AiRunner {
 }
 
 /**
- * What `AI.run` hands back, which is not one thing.
+ * Normalises what `AI.run` hands back, which is not one thing, into a buffer.
  *
- * aura returns a ReadableStream —it is built to start playing before it finishes
- * synthesising— and melotts returns the mp3 bytes directly. The stream is drained here
+ * aura returns a ReadableStream (it is built to start playing before it finishes
+ * synthesising) and melotts returns the mp3 bytes directly. The stream is drained here
  * rather than piped through to the client on purpose: piping would mean the response
  * headers go out before synthesis is done, and those headers are where the per-stage
  * timings live. Measuring this phase is the point of it; streaming can come after there
  * are numbers to argue with.
+ *
+ * @param result - Whatever the binding returned.
+ * @return The audio bytes, or null when the shape is not recognised.
  */
 async function toArrayBuffer(result: unknown): Promise<ArrayBuffer | null> {
   if (result instanceof ArrayBuffer) return result;

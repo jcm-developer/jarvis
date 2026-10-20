@@ -11,8 +11,8 @@ import { VOICE_ICON } from './icon';
  * The orb is a port, not an import, and the distinction is worth writing down.
  *
  * The look comes from Jakub Antalik's `thinking-orbs` (MIT, orbs.jakubantalik.com):
- * dotted spheres drawn with plain 2D canvas arcs — no ctx.filter, no SVG filters, no
- * WebGL — so the pixels come out the same in every browser. That constraint is the good
+ * dotted spheres drawn with plain 2D canvas arcs (no ctx.filter, no SVG filters, no
+ * WebGL) so the pixels come out the same in every browser. That constraint is the good
  * idea and it is copied here deliberately.
  *
  * It is not installed because it is a React component, and this page has neither React
@@ -22,7 +22,7 @@ import { VOICE_ICON } from './icon';
  * What the reimplementation buys is the thing an import could not give: the states are
  * fed by real numbers. The points bristle outwards with the microphone's RMS while you
  * talk and run in latitude waves with the amplitude of the reply while it talks back, so
- * a dead microphone is a sphere that sits perfectly still — which is exactly the failure
+ * a dead microphone is a sphere that sits perfectly still, which is exactly the failure
  * that cost an afternoon.
  * ---------------------------------------------------------------------------
  *

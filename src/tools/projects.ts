@@ -5,20 +5,22 @@ import type { ToolContext, ToolDefinition, ToolResult } from './types';
 import { ToolValidationError, optionalInt, optionalString, requireString } from './types';
 
 /**
- * The project register (phase 26).
+ * @fileoverview The project register (phase 26; see docs/domains/projects.md).
  *
  * It is the second domain that is not about time, and unlike the books one it is not
  * read on demand: the whole point is that "el de la web" resolves without asking. So the
- * feature is split the way memories are —an index injected into every message, the
- * detail behind a tool— and not the way books are, where nothing reaches the model until
+ * feature is split the way memories are (an index injected into every message, the
+ * detail behind a tool) and not the way books are, where nothing reaches the model until
  * it calls for it.
  *
  * What gets injected is the name and one line of each ACTIVE project, and nothing else.
  * Links, notes and the finished ones would cost tokens on every message for the two
- * questions a week that need them, which is exactly what §11 is about; `list_projects`
- * is one round and that is the right price for them.
+ * questions a week that need them, which is exactly what the free plan limits are about
+ * (see docs/operations.md); `list_projects` is one round and that is the right price for
+ * them.
  */
 
+/** The lifecycle of a project, in the order it usually goes through it. */
 const STATUSES = ['idea', 'active', 'paused', 'done'] as const;
 type ProjectStatus = (typeof STATUSES)[number];
 
@@ -32,6 +34,7 @@ function isStatus(value: string): value is ProjectStatus {
   return (STATUSES as readonly string[]).includes(value);
 }
 
+/** Tool that creates a project or updates the existing one with the same name. */
 export const saveProject: ToolDefinition = {
   name: 'save_project',
   description:
@@ -161,6 +164,7 @@ export const saveProject: ToolDefinition = {
   },
 };
 
+/** Tool that lists projects with everything stored, filtered by status or loose search. */
 export const listProjects: ToolDefinition = {
   name: 'list_projects',
   description:
@@ -234,6 +238,7 @@ export const listProjects: ToolDefinition = {
   },
 };
 
+/** Tool that deletes a project with its links and notes, behind a confirmation button. */
 export const deleteProject: ToolDefinition = {
   name: 'delete_project',
   description:
@@ -284,7 +289,7 @@ export const deleteProject: ToolDefinition = {
 };
 
 /**
- * The project a name refers to, when there is one.
+ * Finds the project a name refers to, when there is one.
  *
  * Names are compared normalised and BY WORDS, not by character containment the way book
  * titles are: a project called "Jarvis" gets mentioned as "el Jarvis", so what has to
@@ -293,6 +298,11 @@ export const deleteProject: ToolDefinition = {
  *
  * When more than one fits, none is returned. A wrong guess here is not a wrong answer,
  * it is a second row for a project that already exists, with half the links in each.
+ *
+ * @param name - The name as the model sent it.
+ * @param ctx - The tool context, for the user and the database.
+ * @return The single match in `project`, or every candidate in `ambiguous` when several
+ *     fit; both empty when nothing does.
  */
 async function findProject(
   name: string,
@@ -323,10 +333,14 @@ async function findProject(
 }
 
 /**
- * Whether every meaningful word of `inner` is in `outer`.
+ * Checks whether every meaningful word of `inner` is in `outer`.
  *
- * Words of one or two letters do not count towards a match —"la", "de", "el"— because on
+ * Words of one or two letters do not count towards a match ("la", "de", "el") because on
  * their own they are what turns "la web" and "el de la tienda" into the same project.
+ *
+ * @param inner - The words that must all be present.
+ * @param outer - The words to look them up in.
+ * @return True when `inner` has meaningful words and all of them are in `outer`.
  */
 function contains(inner: string[], outer: string[]): boolean {
   const meaningful = inner.filter((word) => word.length > 2);
@@ -344,12 +358,16 @@ function tokenize(value: string): string[] {
 }
 
 /**
- * The links the model sent, validated.
+ * Validates the links the model sent.
  *
  * An invented url is the worst thing this domain can store: it is not obviously wrong
  * until somebody clicks it, and by then it has been read back as fact for weeks. So
  * anything that does not parse as http(s) goes back to the model as an error instead of
  * being saved and repeated.
+ *
+ * @param raw - The `links` argument as it arrived.
+ * @return The links with a normalised label and url; empty when none were sent.
+ * @throws ToolValidationError When the list is malformed, too long or has a non-http url.
  */
 function parseLinks(raw: unknown): ProjectLink[] {
   if (raw === undefined || raw === null) return [];
@@ -391,7 +409,14 @@ function parseLinks(raw: unknown): ProjectLink[] {
   return links;
 }
 
-/** Upsert by label, the same contract as `remember`: same key, new value, one row. */
+/**
+ * Merges new links into the stored ones by label, the same contract as `remember`: same
+ * key, new value, one row.
+ *
+ * @param current - The links already stored on the project.
+ * @param incoming - The links the model just sent.
+ * @return The merged list, capped at `MAX_LINKS`.
+ */
 function mergeLinks(current: ProjectLink[], incoming: ProjectLink[]): ProjectLink[] {
   const merged = Array.isArray(current) ? [...current] : [];
   for (const link of incoming) {
@@ -402,7 +427,13 @@ function mergeLinks(current: ProjectLink[], incoming: ProjectLink[]): ProjectLin
   return merged.slice(0, MAX_LINKS);
 }
 
-/** What the model reads. Empty fields are not named: see `summarize` in books.ts. */
+/**
+ * Builds the view of a project the model reads. Empty fields are not named: see
+ * `summarize` in books.ts.
+ *
+ * @param project - The project row.
+ * @return The summary.
+ */
 function summarize(project: ProjectRow) {
   const links = Array.isArray(project.links) ? project.links : [];
   return {
@@ -416,12 +447,18 @@ function summarize(project: ProjectRow) {
 }
 
 /**
- * The projects injected into every message: the ones in progress, and only their line.
+ * Loads the projects injected into every message: the ones in progress, and only their
+ * line.
  *
  * The finished and the parked ones are left out on purpose. They are the majority after
- * a year and they get asked about once a month, which is the trade §11 already settled
- * for the books: what earns a place in the prompt is what the next message is likely to
- * mention.
+ * a year and they get asked about once a month, which is the trade already settled for
+ * the books (see docs/operations.md): what earns a place in the prompt is what the next
+ * message is likely to mention.
+ *
+ * @param db - The database client.
+ * @param userId - The user whose projects to load.
+ * @param [limit=12] - The most projects to inject.
+ * @return The active projects, most recently touched first.
  */
 export async function loadActiveProjects(
   db: Db,

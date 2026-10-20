@@ -1,5 +1,6 @@
 import type { ToolCall } from '../llm/provider';
 
+/** A row of `users`: one per Telegram account that has talked to the bot. */
 export interface UserRow {
   id: string;
   telegram_id: number;
@@ -8,23 +9,29 @@ export interface UserRow {
   timezone: string;
 }
 
+/** A row of `conversations`: one per Telegram chat, owned by a user. */
 export interface ConversationRow {
   id: string;
   user_id: string;
   telegram_chat_id: number;
 }
 
+/** A row of `tasks`: a to-do or a time-based alert (see docs/domains/tasks.md). */
 export interface TaskRow {
   id: string;
   user_id: string;
   title: string;
   notes: string | null;
+  /** 'task' is work to do; 'reminder' is an alert, spent once it is delivered. */
   kind: 'task' | 'reminder';
   due_at: string | null;
+  /** The exact time the user asked to be alerted; overrides the before-due heads-up. */
   remind_at: string | null;
+  /** 1 is the highest; lists sort ascending. */
   priority: number;
   status: 'pending' | 'done' | 'cancelled';
   completed_at: string | null;
+  /** When the cron announced it; null means it is still due an alert. */
   reminded_at: string | null;
   /** Frequency when it repeats. One row, rolled forward; never a row per occurrence. */
   recurrence: string | null;
@@ -54,6 +61,7 @@ export interface JobRow {
   created_at: string;
 }
 
+/** A row of `memories`: one fact about the user, stored under a key. */
 export interface MemoryRow {
   id: string;
   user_id: string;
@@ -126,7 +134,7 @@ export interface MessageRow {
  *
  * It was write-only for eleven phases: an audit trail you open when something went wrong.
  * The weekly review is the first thing that queries it, and that is the whole reason it
- * can count postponements without a new column — `arguments` already holds what the model
+ * can count postponements without a new column: `arguments` already holds what the model
  * asked for and `result` what the database answered.
  */
 export interface ToolCallLogRow {

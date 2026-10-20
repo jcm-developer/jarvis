@@ -5,7 +5,7 @@ const ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 /**
- * Transcription with OpenAI's API.
+ * Transcribes audio with OpenAI's API.
  *
  * Picked as the default because it accepts OGG/Opus without conversion, which is exactly
  * the format Telegram sends voice notes in, and because its accuracy in Spanish with
@@ -24,6 +24,15 @@ export class OpenAITranscriber implements Transcriber {
     private readonly language: string,
   ) {}
 
+  /**
+   * Transcribes an audio clip through OpenAI's transcription endpoint.
+   *
+   * @param audio - The raw audio bytes.
+   * @param mimeType - The audio's MIME type; it decides the file name sent with the upload.
+   * @param [options] - The per-call cap, taken from the message's time budget.
+   * @return The transcript, or '' when it was empty or a silence artefact.
+   * @throws SttError When the key is rejected, the request fails or the API errors.
+   */
   async transcribe(
     audio: ArrayBuffer,
     mimeType: string,
@@ -62,7 +71,14 @@ export class OpenAITranscriber implements Transcriber {
   }
 }
 
-/** OpenAI's API picks the decoder from the file name's extension. */
+/**
+ * Returns a file name whose extension matches the audio's MIME type.
+ *
+ * OpenAI's API picks the decoder from the file name's extension.
+ *
+ * @param mimeType - The audio's MIME type.
+ * @return A file name such as `audio.ogg`, falling back to OGG for unknown types.
+ */
 function fileNameFor(mimeType: string): string {
   if (mimeType.includes('ogg')) return 'audio.ogg';
   if (mimeType.includes('mpeg') || mimeType.includes('mp3')) return 'audio.mp3';

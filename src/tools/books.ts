@@ -4,21 +4,22 @@ import type { ToolContext, ToolDefinition, ToolResult } from './types';
 import { optionalInt, optionalString, requireString } from './types';
 
 /**
- * The reading log (phase 24).
+ * @fileoverview The reading log (phase 24; see docs/domains/books.md).
  *
  * It looks like another CRUD domain and that is not the point of it. A row here is only
  * worth its tokens if it makes the NEXT recommendation better, and that is what decides
- * the whole shape: no ISBN, no page count, no publisher —metadata anybody can look up—
+ * the whole shape: no ISBN, no page count, no publisher (metadata anybody can look up)
  * and instead the mark, what the user said about it and what it was about.
  *
  * There is no `recommend_books` tool either, and that was deliberate. Recommending is not
  * an operation on the database: it is the model reading the list and arguing from it. A
  * tool would have to return the same rows `list_books` already returns and the
  * recommendation would still be the model's. What the prompt rules add instead is the
- * part that actually fails —forcing the list to be read BEFORE recommending— because a
+ * part that actually fails (forcing the list to be read BEFORE recommending) because a
  * recommendation made from the conversation alone repeats a book from four months ago.
  */
 
+/** Where a book stands for the user. */
 const STATUSES = ['read', 'reading', 'pending', 'abandoned'] as const;
 type BookStatus = (typeof STATUSES)[number];
 
@@ -30,6 +31,7 @@ function isStatus(value: string): value is BookStatus {
   return (STATUSES as readonly string[]).includes(value);
 }
 
+/** Tool that logs a book or updates the one already on the shelf with the same title. */
 export const logBook: ToolDefinition = {
   name: 'log_book',
   description:
@@ -73,7 +75,7 @@ export const logBook: ToolDefinition = {
   },
   mutates: true,
   requiresConfirmation: false,
-  // Only read on the photo path —una portada, una estantería— where nothing is written
+  // Only read on the photo path (a book cover, a bookshelf), where nothing is written
   // before the user has read back what was understood.
   confirmationPrompt: async (args) => {
     const title = optionalString(args, 'title', 200) ?? 'ese libro';
@@ -137,6 +139,7 @@ export const logBook: ToolDefinition = {
   },
 };
 
+/** Tool that lists the user's books, the input every recommendation is argued from. */
 export const listBooks: ToolDefinition = {
   name: 'list_books',
   description:
@@ -213,6 +216,7 @@ export const listBooks: ToolDefinition = {
   },
 };
 
+/** Tool that removes a book from the shelf, behind a confirmation button. */
 export const deleteBook: ToolDefinition = {
   name: 'delete_book',
   description:
@@ -260,16 +264,20 @@ export const deleteBook: ToolDefinition = {
 };
 
 /**
- * The book already on the shelf, when there is one.
+ * Finds the book already on the shelf, when there is one.
  *
- * Titles are compared normalised —accents and punctuation stripped— instead of with an
+ * Titles are compared normalised (accents and punctuation stripped) instead of with an
  * `ilike` filter, because the second mention of a book is rarely spelled like the first:
  * case an `ilike` would forgive, but "Los pilares de la tierra" typed without the accent
  * does not match one at all.
  *
- * Containment counts from six characters up. Below that it is a trap —"It" is inside
- * dozens of titles— while "El nombre del viento" and "El nombre del viento (Crónica del
+ * Containment counts from six characters up. Below that it is a trap ("It" is inside
+ * dozens of titles), while "El nombre del viento" and "El nombre del viento (Crónica del
  * asesino de reyes 1)" are the same book said twice.
+ *
+ * @param title - The title as the model sent it.
+ * @param ctx - The tool context, for the user and the database.
+ * @return The matching book, or null when it is not logged yet.
  */
 async function findBook(title: string, ctx: ToolContext): Promise<BookRow | null> {
   const wanted = normalizeTitle(title);
@@ -302,7 +310,12 @@ function normalizeTitle(value: string): string {
     .trim();
 }
 
-/** Compact and readable: what the model reads to argue a recommendation from. */
+/**
+ * Builds the compact, readable view of a book the model argues a recommendation from.
+ *
+ * @param book - The book row.
+ * @return The summary, with empty optional fields left out.
+ */
 function summarize(book: BookRow) {
   return {
     id: book.id,

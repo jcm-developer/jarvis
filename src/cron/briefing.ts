@@ -19,7 +19,7 @@ import { MIN_CALENDAR_MS } from '../tools/calendar';
 import type { Env } from '../types';
 
 /**
- * Daily briefing: what today holds, once a day and at the user's local hour.
+ * @fileoverview Daily briefing: what today holds, once a day and at the user's local hour.
  *
  * The text is composed here, without going through the model. It is a list of
  * appointments and tasks with dates: the LLM would add nothing and would add cost,
@@ -54,6 +54,7 @@ const CALENDAR_MAX_MS = 6_000;
 /** Appointments read for a single day. There are never more in one. */
 const DAY_EVENT_LIMIT = 20;
 
+/** Everything one user's briefing needs from the cron tick. */
 export interface BriefingDeps {
   env: Env;
   db: Db;
@@ -64,7 +65,13 @@ export interface BriefingDeps {
   deadline: Deadline;
 }
 
-/** Returns true when it was sent. */
+/**
+ * Sends today's briefing when the user's local hour is inside the sending window and it
+ * has not gone out yet today.
+ *
+ * @param deps - The tick's clients, the target user, the current time and the budget.
+ * @return True when the briefing was sent on this tick.
+ */
 export async function sendBriefingIfDue(deps: BriefingDeps): Promise<boolean> {
   const { env, db, telegram, target, now, briefingHour } = deps;
 
@@ -104,13 +111,17 @@ export async function sendBriefingIfDue(deps: BriefingDeps): Promise<boolean> {
 }
 
 /**
- * Today's appointments, or null when the calendar could not be read.
+ * Reads today's appointments, or returns null when the calendar could not be read.
  *
  * Null is not an error: the briefing goes out with the tasks and says out loud that the
- * appointments are missing. Same split as the cron's per-job try and as what_now in §14.
+ * appointments are missing. Same split as the cron's per-job try and as what_now (see
+ * docs/domains/agenda.md).
  * Losing the tasks because Google returned a 500 would trade a useful message for
  * silence, and this is a message nobody asked for: there is no one to notice and ask
  * again.
+ *
+ * @param deps - The briefing's dependencies; uses the env, budget, time and target.
+ * @return The whole local day's events, or null when the read failed or did not fit.
  */
 async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] | null> {
   const { deadline, env, now, target } = deps;
@@ -145,6 +156,15 @@ async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] 
   }
 }
 
+/**
+ * Composes the briefing text: appointments, then overdue, today's and urgent undated tasks.
+ *
+ * @param tasks - Pending tasks (alerts excluded), ordered by due date and priority.
+ * @param events - Today's appointments, or null when the calendar could not be read.
+ * @param timezone - The user's IANA time zone.
+ * @param now - The tick's current time.
+ * @return The plain-text message ready to send.
+ */
 function buildBriefingText(
   tasks: TaskRow[],
   events: CalendarEventSummary[] | null,
@@ -171,7 +191,8 @@ function buildBriefingText(
 
   // Timed and all-day appointments go in separate lists: one holds a slot and the other
   // does not, and mixing them would drop "Ana's birthday" between two meetings as though
-  // it were one of them. Same distinction §14 makes to compute free gaps.
+  // it were one of them. Same distinction the agenda makes to compute free gaps (see
+  // docs/domains/agenda.md).
   const timed = timedEvents(events ?? []);
   const allDay = (events ?? []).filter((event) => event.allDay);
 
@@ -252,7 +273,14 @@ function flag(task: TaskRow): string {
   return task.priority === 1 ? ' (alta)' : '';
 }
 
-/** BRIEFING_HOUR is configurable, so the greeting cannot assume it is morning. */
+/**
+ * Returns the greeting that fits the local hour.
+ *
+ * BRIEFING_HOUR is configurable, so the greeting cannot assume it is morning.
+ *
+ * @param hour - The user's local hour, 0 to 23.
+ * @return The Spanish greeting for that time of day.
+ */
 function greeting(hour: number): string {
   if (hour < 14) return 'Buenos días';
   if (hour < 21) return 'Buenas tardes';

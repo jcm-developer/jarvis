@@ -3,8 +3,8 @@
  *
  * Not the same question as `messages.source`, which says how one message arrived (typed,
  * dictated, a photo): both channels produce 'text' and 'voice' rows. This says who is on
- * the other end of the turn, and it exists because that changes what the assistant can do
- * — on the voice channel the reply is read out loud and Telegram is a second screen it can
+ * the other end of the turn, and it exists because that changes what the assistant can do:
+ * on the voice channel the reply is read out loud and Telegram is a second screen it can
  * write to, which is exactly the thing it cannot do while it IS Telegram.
  */
 export type Channel = 'telegram' | 'voice';
@@ -88,7 +88,8 @@ export interface Env {
    *
    * Off is the default and that is the point: this is the one surface of the project that
    * is reachable without Telegram's whitelist in front of it, so it has to be switched on
-   * deliberately. The routes are not even registered when it is off — see src/index.ts.
+   * deliberately. When it is off every voice route answers 404, indistinguishable from a
+   * route that does not exist (see `registerVoiceRoutes` in src/voice/routes.ts).
    */
   VOICE_ENABLED?: string;
   /** Voice synthesis (phase 25). Only /voice reads these; Telegram never speaks. */
@@ -103,6 +104,7 @@ export interface Env {
  * Only the fields we consume: the real objects carry many more.
  * ------------------------------------------------------------------ */
 
+/** The sender of a message or a button tap. */
 export interface TelegramUser {
   id: number;
   is_bot: boolean;
@@ -112,6 +114,7 @@ export interface TelegramUser {
   language_code?: string;
 }
 
+/** The chat a message belongs to. */
 export interface TelegramChat {
   id: number;
   type: 'private' | 'group' | 'supergroup' | 'channel';
@@ -119,6 +122,7 @@ export interface TelegramChat {
   username?: string;
 }
 
+/** A voice note recorded in the Telegram app. */
 export interface TelegramVoice {
   file_id: string;
   file_unique_id: string;
@@ -127,6 +131,7 @@ export interface TelegramVoice {
   file_size?: number;
 }
 
+/** An audio file sent as music rather than recorded as a voice note. */
 export interface TelegramAudio {
   file_id: string;
   file_unique_id: string;
@@ -149,6 +154,7 @@ export interface TelegramPhotoSize {
   file_size?: number;
 }
 
+/** An incoming message. */
 export interface TelegramMessage {
   message_id: number;
   from?: TelegramUser;
@@ -163,6 +169,7 @@ export interface TelegramMessage {
   document?: unknown;
 }
 
+/** A tap on an inline keyboard button. */
 export interface TelegramCallbackQuery {
   id: string;
   from: TelegramUser;
@@ -170,6 +177,7 @@ export interface TelegramCallbackQuery {
   data?: string;
 }
 
+/** The envelope the webhook receives, one per event. */
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
@@ -177,6 +185,7 @@ export interface TelegramUpdate {
   callback_query?: TelegramCallbackQuery;
 }
 
+/** The result of `getFile`: where a file can be downloaded from. */
 export interface TelegramFile {
   file_id: string;
   file_unique_id: string;

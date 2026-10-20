@@ -8,7 +8,7 @@ const DEFAULT_TIMEOUT_MS = 8_000;
  * Search with Tavily.
  *
  * Picked over the alternatives for one reason that is not about result quality: its free
- * tier is recurring —1.000 credits that come back every month, no card— and the others
+ * tier is recurring (1.000 credits that come back every month, no card) and the others
  * are not. Serper hands out 2.500 queries once, Google's Custom Search closed to new
  * customers, and Brave's free tier became metered billing with no spending cap. A
  * welcome credit means the assistant goes mute on some random Tuesday three months in,
@@ -20,8 +20,20 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 export class TavilySearch implements SearchProvider {
   readonly name = 'tavily';
 
+  /**
+   * Binds the client to an API key.
+   *
+   * @param apiKey - Tavily's API key.
+   */
   constructor(private readonly apiKey: string) {}
 
+  /**
+   * Runs a basic-depth Tavily search, without Tavily's own written answer.
+   *
+   * @param query - The search text, as the model wrote it.
+   * @param [options] - Time cap and maximum number of results (5 by default).
+   * @return The hits with a URL, each with its snippet and date when known.
+   */
   async search(query: string, options?: SearchOptions): Promise<SearchResult[]> {
     let response: Response;
     try {

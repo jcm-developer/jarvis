@@ -27,6 +27,7 @@ import type { Actor } from './guard';
 import { isTimeout, MAX_DOWNLOAD_BYTES, TelegramClient } from './client';
 import { PHOTO_MIME_TYPE, pickPhotoSize } from './photos';
 
+/** What processing one Telegram update needs; it doubles as the agent's `AgentDeps`. */
 export interface HandlerContext {
   env: Env;
   config: Config;
@@ -52,8 +53,8 @@ const MAX_STT_MS = 10_000;
 /**
  * The photo's own caps.
  *
- * A little more time to come down than a voice note —Telegram's 1280 px version is
- * 150-300 KB against the ~120 KB of a minute of audio— and clearly more reserved for what
+ * A little more time to come down than a voice note (Telegram's 1280 px version is
+ * 150-300 KB against the ~120 KB of a minute of audio) and clearly more reserved for what
  * comes after: a call carrying an image is slower than a text one, and a photo with
  * several things in it spends a second iteration wording the confirmation.
  */
@@ -71,18 +72,27 @@ const CONFIRM_PREFIX = 'ok:';
 const CANCEL_PREFIX = 'no:';
 
 /**
- * Telegram's user object, cut down to what the core actually reads.
+ * Cuts Telegram's user object down to what the core actually reads.
  *
  * This is the whole boundary in four lines. `resolveIdentity` wants an id, a username and
  * a first name; `is_bot` and `language_code` are wire noise it has no business seeing.
  * Converting here and not there is what lets a second entry point exist without forging a
  * `TelegramUser` to get past the types.
+ *
+ * @param user - The sender on the update, if any.
+ * @return The channel-free principal, or undefined when there is no sender.
  */
 function asPrincipal(user: TelegramUser | undefined): Principal | undefined {
   if (!user) return undefined;
   return { id: user.id, username: user.username, firstName: user.first_name };
 }
 
+/**
+ * Processes one authorised, deduplicated update and sends the reply.
+ *
+ * @param update - The update from the webhook.
+ * @param ctx - The environment, clients, sender and time budget for this update.
+ */
 export async function handleUpdate(update: TelegramUpdate, ctx: HandlerContext): Promise<void> {
   if (update.callback_query) {
     await handleCallback(update.callback_query, ctx);
@@ -111,6 +121,13 @@ export async function handleUpdate(update: TelegramUpdate, ctx: HandlerContext):
 
 type Reply = { kind: 'text'; text: string } | { kind: 'confirm'; text: string; token: string };
 
+/**
+ * Turns a message into a reply: a command, a photo, a voice note or plain text.
+ *
+ * @param message - The incoming or edited message.
+ * @param ctx - The handler context.
+ * @return The text to send, or a confirmation with the token for its buttons.
+ */
 async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promise<Reply> {
   const text = message.text?.trim();
 
@@ -149,12 +166,17 @@ async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promis
 }
 
 /**
- * A photo, from Telegram to the model.
+ * Takes a photo from Telegram to the model.
  *
  * The whole phase in one function: pick which of Telegram's versions to download, bring
  * it down inside the budget, and hand it to the agent with the caption as the message's
  * text. What comes out is not a reply yet: it is a confirmation, because with a photo
  * nothing gets written before the user reads what was understood (see agent.ts).
+ *
+ * @param sizes - The versions of the photo Telegram sent.
+ * @param message - The message carrying it, for the caption and the sender.
+ * @param ctx - The handler context.
+ * @return The agent's reply, or an explanation when the photo cannot be used.
  */
 async function replyToPhoto(
   sizes: TelegramPhotoSize[],
@@ -238,7 +260,14 @@ async function replyToPhoto(
 
 type VoiceLike = { file_id: string; duration: number; mime_type?: string; file_size?: number };
 
-/** Returns the transcribed text, or an already formatted Reply when something fails. */
+/**
+ * Downloads and transcribes a voice note.
+ *
+ * @param voice - The voice note or audio file from the message.
+ * @param ctx - The handler context.
+ * @return The transcribed text, or an already formatted Reply when something fails.
+ * @throws Error When the failure is not about downloading or transcribing.
+ */
 async function transcribeVoice(voice: VoiceLike, ctx: HandlerContext): Promise<string | Reply> {
   if ((voice.file_size ?? 0) > MAX_DOWNLOAD_BYTES) {
     return { kind: 'text', text: new SttError('too_large', 'supera el límite').userMessage };
@@ -316,7 +345,7 @@ async function transcribeVoice(voice: VoiceLike, ctx: HandlerContext): Promise<s
 }
 
 /**
- * Download with one retry.
+ * Downloads a file with one retry.
  *
  * This is the fix for the "sometimes it works and sometimes it does not": the typical
  * failure is not the file, it is a momentary spike on Telegram's file server, and the
@@ -326,6 +355,12 @@ async function transcribeVoice(voice: VoiceLike, ctx: HandlerContext): Promise<s
  *
  * `reserveMs` is what the rest of the turn needs: transcribing and answering for a voice
  * note, reading the image and answering for a photo.
+ *
+ * @param fileId - The file_id to download.
+ * @param maxMs - The cap for each attempt.
+ * @param reserveMs - What the rest of the turn needs after the download.
+ * @param ctx - The handler context.
+ * @return The file's bytes.
  */
 async function downloadFileWithRetry(
   fileId: string,
@@ -342,6 +377,12 @@ async function downloadFileWithRetry(
   }
 }
 
+/**
+ * Handles a button tap: a snooze, or confirming or cancelling a pending action.
+ *
+ * @param query - The callback query from Telegram.
+ * @param ctx - The handler context.
+ */
 async function handleCallback(query: TelegramCallbackQuery, ctx: HandlerContext): Promise<void> {
   const data = query.data ?? '';
 
@@ -396,6 +437,14 @@ async function handleCallback(query: TelegramCallbackQuery, ctx: HandlerContext)
   }
 }
 
+/**
+ * Answers a slash command.
+ *
+ * @param text - The message text, starting with "/".
+ * @param message - The message, for the sender.
+ * @param ctx - The handler context.
+ * @return The reply text.
+ */
 async function handleCommand(
   text: string,
   message: TelegramMessage,
@@ -482,6 +531,13 @@ async function handleCommand(
 /** Telegram drops the "typing…" indicator after 5 s, and the model takes longer. */
 const TYPING_REFRESH_MS = 4_000;
 
+/**
+ * Keeps the "typing…" indicator on while some work runs.
+ *
+ * @param ctx - The handler context.
+ * @param work - The work to run.
+ * @return Whatever the work returns.
+ */
 async function withTyping<T>(ctx: HandlerContext, work: () => Promise<T>): Promise<T> {
   const ping = () => {
     ctx.telegram.sendChatAction(ctx.actor.chatId, 'typing').catch(() => {

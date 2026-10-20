@@ -1,5 +1,6 @@
 import type { Db } from './client';
 
+/** One tool call as the agent loop reports it, before it becomes a `tool_call_logs` row. */
 export interface ToolCallLog {
   conversationId: string;
   toolName: string;
@@ -11,13 +12,16 @@ export interface ToolCallLog {
 }
 
 /**
- * Audit trail of tool calls.
+ * Writes one tool call to the audit trail.
  *
  * Without this, understanding why the agent deleted the wrong thing or created a task
  * with an absurd date is guesswork. With it you see exactly which arguments the model
  * produced and what the database returned.
  *
  * It never throws: failing to write the log must not bring down the user's action.
+ *
+ * @param db - The database client.
+ * @param entry - The call: tool, arguments, result, outcome and duration.
  */
 export async function logToolCall(db: Db, entry: ToolCallLog): Promise<void> {
   try {

@@ -11,12 +11,12 @@ import { sendDueReminders } from './reminders';
 import { sendWeeklyReviewIfDue } from './review';
 
 /**
- * What runs on every cron tick (every five minutes, in UTC).
+ * @fileoverview What runs on every cron tick (every five minutes, in UTC).
  *
  * This is where the assistant stops being reactive: nobody wrote anything and yet it has
  * to decide whether to act. Most of what happens here does not go through the model at
- * all —the reminders come out of Supabase, the alerts and the briefing out of
- * the calendar— which is deliberate: zero tokens, nothing to invent, and no dependency on
+ * all (the reminders come out of Supabase, the alerts and the briefing out of
+ * the calendar), which is deliberate: zero tokens, nothing to invent, and no dependency on
  * the provider being up when the alarm goes off.
  *
  * The deferred jobs of phase 17 are the exception and run last, because summarising a page
@@ -29,6 +29,17 @@ import { sendWeeklyReviewIfDue } from './review';
 /** With no room for a query and a send, better not to start on the next user. */
 const MIN_ROOM_MS = 6_000;
 
+/**
+ * Runs one cron tick for every user: reminders, event alerts, briefing, weekly review and
+ * deferred jobs, in that order of urgency.
+ *
+ * Each step is isolated per user, so one failure never takes the rest of the tick down.
+ * Stops early when the shared budget has no room left for another user.
+ *
+ * @param env - Worker bindings, used to build the database and calendar clients.
+ * @param config - Parsed configuration: allowed users, briefing and review times, lead time.
+ * @param deadline - The tick's shared time budget; every external call asks it for a cap.
+ */
 export async function runScheduled(env: Env, config: Config, deadline: Deadline): Promise<void> {
   const started = Date.now();
   const now = new Date();
@@ -54,8 +65,8 @@ export async function runScheduled(env: Env, config: Config, deadline: Deadline)
     // rest without a briefing, nor that same user without the other half of their alert.
     //
     // A task falling due within the briefing's own hour shows up in both messages. That
-    // is accepted: they are different things —planning the day and flagging what is
-    // imminent— and suppressing the reminder would silence precisely the most urgent
+    // is accepted: they are different things (planning the day and flagging what is
+    // imminent) and suppressing the reminder would silence precisely the most urgent
     // thing of the day.
     try {
       reminded += await sendDueReminders({ db, telegram, target, now });
@@ -65,8 +76,8 @@ export async function runScheduled(env: Env, config: Config, deadline: Deadline)
     }
 
     // Between the reminders and the briefing on purpose: this is the only job of the
-    // three that is time-critical to the minute —an appointment announced late is not an
-    // appointment announced— so it does not queue behind the briefing's calendar read.
+    // three that is time-critical to the minute (an appointment announced late is not an
+    // appointment announced), so it does not queue behind the briefing's calendar read.
     try {
       announced += await sendEventAlerts({
         env,

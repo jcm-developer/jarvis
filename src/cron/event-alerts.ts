@@ -11,17 +11,18 @@ import { MIN_CALENDAR_MS } from '../tools/calendar';
 import type { Env } from '../types';
 
 /**
- * The heads-up before an appointment.
+ * @fileoverview The heads-up before an appointment.
  *
  * Google Calendar already sends its own notifications, and that is precisely the reason
  * this exists: they arrive wherever the calendar is installed, while everything else
- * this assistant knows —the tasks, what was agreed in the chat, the answer to "move it
- * an hour"— lives in Telegram. An appointment that only warns you somewhere else is the
+ * this assistant knows (the tasks, what was agreed in the chat, the answer to "move it
+ * an hour") lives in Telegram. An appointment that only warns you somewhere else is the
  * one thing you have to keep two apps open for.
  *
- * The alert does NOT replace Google's: §13 already says our cron cannot promise an
- * event's reminder, because that one belongs to the calendar's own settings. This is a
- * second, separate ping, and the prompt still forbids the model from promising it.
+ * The alert does NOT replace Google's: docs/domains/calendar.md already says our cron
+ * cannot promise an event's reminder, because that one belongs to the calendar's own
+ * settings. This is a second, separate ping, and the prompt still forbids the model from
+ * promising it.
  */
 
 /** Cap for the calendar read. Same reasoning as the briefing's: it runs unattended. */
@@ -33,11 +34,12 @@ const EVENT_LIMIT = 10;
 /**
  * How long the "already warned" marker lives.
  *
- * It only has to outlive its own window —the alert goes out once, minutes before— so
+ * It only has to outlive its own window (the alert goes out once, minutes before), so
  * six hours is already generous. It expires on its own: nothing to clean up.
  */
 const MARKER_TTL_SECONDS = 21_600; // 6 h
 
+/** Everything one user's appointment alerts need from the cron tick. */
 export interface EventAlertDeps {
   env: Env;
   db: Db;
@@ -49,7 +51,13 @@ export interface EventAlertDeps {
   deadline: Deadline;
 }
 
-/** Returns how many appointments were announced. */
+/**
+ * Announces the timed appointments starting within the notice window that have not been
+ * announced yet.
+ *
+ * @param deps - The tick's clients, the target user, the time, the notice and the budget.
+ * @return How many appointments were announced.
+ */
 export async function sendEventAlerts(deps: EventAlertDeps): Promise<number> {
   const { env, db, telegram, target, now, leadMinutes, deadline } = deps;
 
@@ -105,7 +113,7 @@ export async function sendEventAlerts(deps: EventAlertDeps): Promise<number> {
   // marker is stored and the next tick tries again. The other way round, a 500 would
   // turn into an alert that never arrives.
   //
-  // One KV write per appointment announced —a handful a day— and none per tick, which is
+  // One KV write per appointment announced (a handful a day) and none per tick, which is
   // what keeps this inside the 1,000 writes of the free plan.
   await Promise.all(
     fresh.map((event) =>
@@ -127,26 +135,35 @@ export async function sendEventAlerts(deps: EventAlertDeps): Promise<number> {
 }
 
 /**
- * The marker key carries the start instant, not just the id.
+ * Builds the "already warned" marker key, which carries the start instant, not just the id.
  *
- * Moving an appointment keeps its id —that is the whole point of `update_event`— so a
+ * Moving an appointment keeps its id (that is the whole point of `update_event`), so a
  * key without the hour would announce the 09:00 slot and then stay quiet about the 17:00
  * one it was moved to. With the instant in the key, the moved appointment is a different
  * thing to warn about, which is exactly what it is.
+ *
+ * @param userId - The user the alert belongs to.
+ * @param event - The appointment being announced.
+ * @return The KV key for this appointment at this start time.
  */
 function markerKey(userId: string, event: CalendarEventSummary): string {
   return `event_alert:${userId}:${event.id}:${event.startAt}`;
 }
 
 /**
- * The alert's text, written in code like the reminders and the briefing: it costs no
+ * Writes the alert's text, in code like the reminders and the briefing: it costs no
  * tokens, it cannot invent an appointment and it does not depend on the LLM being up
  * when the cron fires.
  *
  * Unlike the reminders, the title is NOT lowercased to fit inside the sentence. A task
- * is a verb phrase —"llamar al banco"— and an appointment is often a name: "David" as
+ * is a verb phrase ("llamar al banco") and an appointment is often a name: "David" as
  * "david" reads like a bug. So the sentence is built with a colon, which takes any
  * title as it is.
+ *
+ * @param events - The appointments to announce, in start order.
+ * @param timezone - The user's time zone.
+ * @param now - The tick's current time, for the countdown.
+ * @return The plain-text message ready to send.
  */
 function buildAlertText(events: CalendarEventSummary[], timezone: string, now: Date): string {
   if (events.length === 1) {

@@ -1,11 +1,12 @@
 /**
- * The contract shared by every LLM provider.
+ * @fileoverview The contract shared by every LLM provider.
  *
  * Nothing outside `src/llm/` should know which provider is in use. When NVIDIA's free
  * tier runs out, switching to Groq or Gemini must be an environment variable, not a
  * refactor of the agent.
  */
 
+/** A tool call requested by the model, as the agent loop sees it. */
 export interface ToolCall {
   id: string;
   name: string;
@@ -16,8 +17,8 @@ export interface ToolCall {
 /**
  * An image attached to a user message.
  *
- * It travels as raw bytes on purpose. How an image is written on the wire —base64
- * inside a data URL, split into `image_url` parts, with its `detail` level— is the
+ * It travels as raw bytes on purpose. How an image is written on the wire (base64
+ * inside a data URL, split into `image_url` parts, with its `detail` level) is the
  * adapter's business, and the moment that shape appears in this interface it starts
  * leaking into `agent.ts`, which must not learn how a photo is sent.
  */
@@ -26,6 +27,7 @@ export interface LLMImage {
   data: ArrayBuffer;
 }
 
+/** One message of the conversation sent to the model, in provider-neutral form. */
 export interface LLMMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
@@ -43,6 +45,7 @@ export interface LLMMessage {
   images?: LLMImage[];
 }
 
+/** A tool offered to the model: its name, its description and its arguments. */
 export interface ToolSchema {
   name: string;
   description: string;
@@ -50,8 +53,10 @@ export interface ToolSchema {
   parameters: Record<string, unknown>;
 }
 
+/** Why the model stopped writing, normalised across providers. */
 export type FinishReason = 'stop' | 'tool_calls' | 'length' | 'other';
 
+/** What a single model call returns: text, tool calls, or both. */
 export interface LLMResponse {
   content: string | null;
   toolCalls: ToolCall[];
@@ -59,6 +64,7 @@ export interface LLMResponse {
   usage: { promptTokens: number; completionTokens: number };
 }
 
+/** Per-call knobs for `LLMProvider.chat`. */
 export interface ChatOptions {
   /** Cap for this particular call. Set by the message's global budget. */
   timeoutMs?: number;
@@ -74,6 +80,7 @@ export interface ChatOptions {
   maxTokens?: number;
 }
 
+/** A chat model behind some provider's API. */
 export interface LLMProvider {
   readonly name: string;
   readonly model: string;
@@ -85,6 +92,14 @@ export interface LLMProvider {
    * through the turn, which reaches the user as "algo ha fallado por dentro".
    */
   readonly supportsImages: boolean;
+  /**
+   * Sends the conversation to the model and returns its reply.
+   *
+   * @param messages - The conversation so far, system prompt first.
+   * @param [tools] - The tools the model may call on this turn; none means plain text.
+   * @param [options] - Per-call time cap and output-token cap.
+   * @return The reply, its tool calls and the token usage.
+   */
   chat(
     messages: LLMMessage[],
     tools?: ToolSchema[],
@@ -92,13 +107,15 @@ export interface LLMProvider {
   ): Promise<LLMResponse>;
 }
 
+/** What went wrong with a model call, coarse enough to pick a user-facing message. */
 export type LLMErrorKind =
-  | 'auth' // clave ausente o inválida
-  | 'rate_limit' // cuota o límite por minuto
+  | 'auth' // key missing or invalid
+  | 'rate_limit' // quota or per-minute limit
   | 'timeout'
-  | 'upstream' // el proveedor falló
-  | 'malformed'; // respondió algo que no sabemos leer
+  | 'upstream' // the provider failed
+  | 'malformed'; // it answered something we cannot read
 
+/** A failed model call, carrying its kind and the HTTP status when there was one. */
 export class LLMError extends Error {
   constructor(
     readonly kind: LLMErrorKind,
@@ -109,7 +126,11 @@ export class LLMError extends Error {
     this.name = 'LLMError';
   }
 
-  /** A message fit to send to the user over Telegram. */
+  /**
+   * Returns a message fit to send to the user over Telegram.
+   *
+   * @return A short Spanish explanation of the failure, chosen by its kind.
+   */
   get userMessage(): string {
     switch (this.kind) {
       case 'auth':

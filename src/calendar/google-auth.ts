@@ -2,7 +2,7 @@ import type { Env } from '../types';
 import { CalendarError } from './provider';
 
 /**
- * A Google access token from a service account.
+ * @fileoverview A Google access token from a service account.
  *
  * An RS256 JWT is signed with WebCrypto and exchanged for a one-hour token. That is
  * the price of having ruled out user OAuth, and it is gladly paid: a Google Cloud app
@@ -27,6 +27,14 @@ const CACHE_KEY = 'google:access_token';
  */
 const CACHE_TTL_SECONDS = 3_300;
 
+/**
+ * Returns a valid Google access token, from the KV cache or freshly exchanged.
+ *
+ * @param env - The Worker environment, with the service account secrets and KV.
+ * @param timeoutMs - Cap for the token exchange with Google.
+ * @return A bearer token for the Calendar API.
+ * @throws CalendarError When the secrets are missing or Google refuses them.
+ */
 export async function getAccessToken(env: Env, timeoutMs: number): Promise<string> {
   const cached = await env.STATE.get(CACHE_KEY);
   if (cached) return cached;
@@ -47,6 +55,13 @@ export async function getAccessToken(env: Env, timeoutMs: number): Promise<strin
   return token;
 }
 
+/**
+ * Trades a signed JWT assertion for an access token at Google's token endpoint.
+ *
+ * @param assertion - The signed RS256 JWT.
+ * @param timeoutMs - Cap for the request.
+ * @return The access token.
+ */
 async function exchange(assertion: string, timeoutMs: number): Promise<string> {
   const body = new URLSearchParams({
     grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -96,6 +111,13 @@ async function exchange(assertion: string, timeoutMs: number): Promise<string> {
   return token;
 }
 
+/**
+ * Builds and signs the one-hour JWT assertion for the service account.
+ *
+ * @param email - The service account's `client_email`.
+ * @param privateKey - The service account's `private_key`, as pasted into the secret.
+ * @return The compact JWT, ready to exchange.
+ */
 async function signAssertion(email: string, privateKey: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: 'RS256', typ: 'JWT' };
@@ -128,6 +150,9 @@ async function signAssertion(email: string, privateKey: string): Promise<string>
  * real newlines, with literal `\n` exactly as they sit in the JSON, and with the
  * surrounding quotes pasted in by mistake. All three go through here because copying a
  * 1,700-character string is done once, by hand.
+ *
+ * @param pem - The private key as stored in the secret.
+ * @return The PKCS#8 DER bytes for `crypto.subtle.importKey`.
  */
 function pkcs8FromPem(pem: string): ArrayBuffer {
   const base64 = pem
@@ -162,7 +187,13 @@ function encode(text: string): Uint8Array {
   return new TextEncoder().encode(text);
 }
 
-/** Base64 in its URL-safe, unpadded variant, which is what the JWT requires. */
+/**
+ * Encodes bytes as base64 in its URL-safe, unpadded variant, which is what the JWT
+ * requires.
+ *
+ * @param bytes - The bytes to encode.
+ * @return The base64url string, without `=` padding.
+ */
 function b64url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);

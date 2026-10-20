@@ -4,22 +4,35 @@ import type { Db } from './client';
 import type { ConversationRow, UserRow } from './types';
 
 /**
- * Resolves the Supabase user and conversation for a Telegram chat, creating them when
- * they do not exist.
+ * @fileoverview Identity resolution: the Supabase user and conversation behind a Telegram
+ * chat, created when they do not exist, and the list of chats the cron writes to.
  *
  * The uuids are cached in KV: they are immutable, and looking them up on every message
  * would add two round trips to Supabase on top of a latency that already carries the
  * model's.
  */
 
-const CACHE_TTL_SECONDS = 2_592_000; // 30 días
+/** How long a resolved identity stays cached in KV. */
+const CACHE_TTL_SECONDS = 2_592_000; // 30 days
 
+/** The Supabase ids and time zone behind one Telegram chat. */
 export interface Identity {
   userId: string;
   conversationId: string;
   timezone: string;
 }
 
+/**
+ * Resolves the Supabase user and conversation for a Telegram chat, creating them when
+ * they do not exist.
+ *
+ * @param env - Worker bindings; the KV namespace holds the cache.
+ * @param db - The database client.
+ * @param from - Who sent the message, when Telegram says so.
+ * @param chatId - The Telegram chat id.
+ * @param defaultTimezone - Time zone for a new user, or one with none stored.
+ * @return The user id, conversation id and time zone.
+ */
 export async function resolveIdentity(
   env: Env,
   db: Db,
@@ -66,6 +79,12 @@ function cacheKey(telegramId: number, chatId: number): string {
   return `identity:${telegramId}:${chatId}`;
 }
 
+/**
+ * Checks that a value read from KV has the shape of an `Identity`.
+ *
+ * @param value - The parsed cache entry, possibly null or stale.
+ * @return True when every field is present with the right type.
+ */
 function isCachedIdentity(value: unknown): value is Identity {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
@@ -89,7 +108,7 @@ export interface CronTarget {
 }
 
 /**
- * Users with an open conversation the cron is allowed to write to.
+ * Lists the users with an open conversation the cron is allowed to write to.
  *
  * Two queries and the join in memory instead of a select with an embedded resource: it
  * keeps the database client dumb, and with one user it is two rows.
@@ -97,6 +116,11 @@ export interface CronTarget {
  * The whitelist filter is the important part: if an id leaves
  * `ALLOWED_TELEGRAM_IDS`, the cron stops writing to them even though their row is still
  * in the database. Unlike the webhook, nobody else checks the permission here.
+ *
+ * @param db - The database client.
+ * @param allowedTelegramIds - The whitelist from `ALLOWED_TELEGRAM_IDS`.
+ * @param defaultTimezone - Time zone for users with none stored.
+ * @return One target per authorised conversation.
  */
 export async function listCronTargets(
   db: Db,
