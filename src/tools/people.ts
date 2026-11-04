@@ -62,6 +62,18 @@ export const savePerson: ToolDefinition = {
           'Su cumpleaños: "MM-DD" si no sabes el año (03-12), "YYYY-MM-DD" si lo sabes. ' +
           'No te inventes el año.',
       },
+      aliases: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Apodos o formas en que la llama ("Pepe" para José, "la abuela"). Se suman a los ' +
+          'que ya tenía, sin repetirse: manda solo los nuevos.',
+      },
+      remove_aliases: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Apodos que se apuntaron mal y hay que quitar.',
+      },
       is_new: {
         type: 'boolean',
         description:
@@ -102,8 +114,11 @@ export const savePerson: ToolDefinition = {
       if (birthday.year !== null) patch['birth_year'] = birthday.year;
     }
 
+    const added = parseAliases(args['aliases']);
+    const removed = parseAliases(args['remove_aliases']);
+
     const people = await ctx.db.select<PersonRow>('people', {
-      columns: 'id,name,relation',
+      columns: 'id,name,relation,aliases',
       filters: { user_id: `eq.${ctx.userId}` },
       order: 'updated_at.desc',
       limit: MAX_PEOPLE_SCANNED,
@@ -112,16 +127,18 @@ export const savePerson: ToolDefinition = {
     const isSame = args['is_new'] === false || args['is_new'] === 'false';
 
     if (isNew) {
-      const clash = people.find((person) => sameName(person.name, name));
+      const clash = people.find((person) =>
+        [person.name, ...(person.aliases ?? [])].some((known) => sameName(known, name)),
+      );
       if (clash) {
         return {
           ok: false,
           error:
-            `Ya hay alguien que se llama exactamente "${clash.name}". Para apuntar a otra ` +
+            `"${name}" ya es ${describe(clash)}, por nombre o por apodo. Para apuntar a otra ` +
             'persona dale un nombre que las distinga ("Marta del trabajo") y vuelve a llamarme.',
         };
       }
-      return insertPerson(name, patch, ctx);
+      return insertPerson(name, { ...patch, aliases: mergeAliases([], added, removed, name) }, ctx);
     }
 
     const { match, ambiguous } = findByName(name, people);
@@ -133,7 +150,9 @@ export const savePerson: ToolDefinition = {
           'Pregúntale de quién habla y vuelve a llamarme con el nombre exacto.',
       };
     }
-    if (!match) return insertPerson(name, patch, ctx);
+    if (!match) {
+      return insertPerson(name, { ...patch, aliases: mergeAliases([], added, removed, name) }, ctx);
+    }
 
     // Same name, different relation: probably someone else. Overwriting would turn the
     // sister into a colleague without anything looking wrong, so it asks.
@@ -147,6 +166,9 @@ export const savePerson: ToolDefinition = {
       };
     }
 
+    if (added.length > 0 || removed.length > 0) {
+      patch['aliases'] = mergeAliases(match.aliases ?? [], added, removed, match.name);
+    }
     // Touched even with an empty patch: being mentioned is what keeps someone in the
     // injected index, which is ordered by it.
     patch['updated_at'] = new Date().toISOString();
@@ -199,7 +221,9 @@ export const listPeople: ToolDefinition = {
         ? rows.filter((person) =>
             matchesQuery(
               alternatives,
-              [person.name, person.relation, person.notes].filter(Boolean).join(' '),
+              [person.name, ...(person.aliases ?? []), person.relation, person.notes]
+                .filter(Boolean)
+                .join(' '),
             ),
           )
         : rows
@@ -274,7 +298,7 @@ export const deletePerson: ToolDefinition = {
 export async function loadPeople(db: Db, userId: string, limit = 40): Promise<PersonRow[]> {
   try {
     return await db.select<PersonRow>('people', {
-      columns: 'id,name,relation',
+      columns: 'id,name,relation,aliases',
       filters: { user_id: `eq.${userId}` },
       order: 'updated_at.desc',
       limit,
@@ -360,6 +384,48 @@ async function insertPerson(
   return { ok: true, data: summarize(person) };
 }
 
+/** How many nicknames one person can carry: plenty, and a bound on the injected line. */
+const MAX_ALIASES = 5;
+
+/**
+ * Reads a list of nicknames the model sent.
+ *
+ * @param raw - The argument as it arrived.
+ * @return The trimmed, non-empty nicknames, each cut at 40 characters; empty when none.
+ */
+function parseAliases(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().slice(0, 40))
+    .filter((item) => nameWords(item).length > 0);
+}
+
+/**
+ * Merges nicknames into the stored ones: adds the new, drops the removed, never repeats one
+ * (compared by words, so "Pepe" and "pepe" are one) and never stores the name itself.
+ *
+ * @param current - The nicknames already stored.
+ * @param added - Nicknames to add.
+ * @param removed - Nicknames to drop.
+ * @param name - The person's name, which is not a nickname of itself.
+ * @return The merged list, at most `MAX_ALIASES`, newest last.
+ */
+function mergeAliases(
+  current: string[],
+  added: string[],
+  removed: string[],
+  name: string,
+): string[] {
+  const merged: string[] = [];
+  for (const alias of [...current, ...added]) {
+    if (sameName(alias, name) || removed.some((gone) => sameName(gone, alias))) continue;
+    if (merged.some((kept) => sameName(kept, alias))) continue;
+    merged.push(alias);
+  }
+  return merged.slice(-MAX_ALIASES);
+}
+
 function sameName(a: string, b: string): boolean {
   return nameWords(a).join(' ') === nameWords(b).join(' ');
 }
@@ -387,6 +453,7 @@ function summarize(person: PersonRow) {
     id: person.id,
     name: person.name,
     ...(person.relation ? { relation: person.relation } : {}),
+    ...(person.aliases?.length ? { aliases: person.aliases } : {}),
     ...(person.notes ? { notes: person.notes } : {}),
     ...(birthday ? { birthday } : {}),
   };

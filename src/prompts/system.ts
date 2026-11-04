@@ -13,9 +13,10 @@ export interface ProjectFact {
   description: string | null;
 }
 
-/** One line of the people index: a name and who they are to him. */
+/** One line of the people index: a name, the nicknames he uses and who they are to him. */
 export interface PersonFact {
   name: string;
+  aliases?: string[];
   relation: string | null;
 }
 
@@ -420,6 +421,8 @@ export function buildSystemPrompt({
     '- Cuando mencione a alguien con un dato que sirva para más adelante (quién es, a qué',
     '  se dedica, su cumpleaños), guárdalo con save_person sin que te lo pida. Las',
     '  personas van ahí, no en remember.',
+    '- Si la llama por un apodo ("Pepe", "la abuela"), guárdalo en aliases de esa misma',
+    '  persona con save_person. No crees otra: el apodo es la misma persona.',
     '- Si save_person te dice que encaja con varias, o que ya hay alguien con ese nombre',
     '  y otra relación, pregúntale de quién habla. No elijas tú: crearías un duplicado o',
     '  le cambiarías la relación a quien no es.',
@@ -518,9 +521,12 @@ export function buildSystemPrompt({
     sections.push(
       '',
       'Personas de su vida:',
-      ...people.map((person) =>
-        person.relation ? `- ${person.name}: ${person.relation}` : `- ${person.name}`,
-      ),
+      ...people.map((person) => {
+        const known = person.aliases?.length
+          ? `${person.name} (${person.aliases.join(', ')})`
+          : person.name;
+        return person.relation ? `- ${known}: ${person.relation}` : `- ${known}`;
+      }),
       '(Notas y cumpleaños: list_people.)',
     );
   }

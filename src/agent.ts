@@ -157,7 +157,11 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
           name: project.name,
           description: project.description,
         })),
-        people: people.map((person) => ({ name: person.name, relation: person.relation })),
+        people: people.map((person) => ({
+          name: person.name,
+          aliases: person.aliases ?? [],
+          relation: person.relation,
+        })),
         // Asked of the provider that is going to answer, not of the config: the list of
         // limits must not promise what this model cannot do, and with a text-only one the
         // prompt has to keep saying it cannot see photos.

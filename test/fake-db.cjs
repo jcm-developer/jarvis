@@ -60,6 +60,7 @@ class FakeDb {
     const stored = {
       id: `id-${sequence}`,
       relation: null,
+      aliases: [],
       notes: null,
       birthday_month: null,
       birthday_day: null,

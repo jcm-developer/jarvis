@@ -8,9 +8,10 @@
  * returned and the model asks.
  */
 
-/** A row that can be found by its name. */
+/** A row that can be found by its name, or by any of its aliases (a person's nicknames). */
 export interface Named {
   name: string;
+  aliases?: string[] | null;
 }
 
 /** The outcome of a lookup: one match, several candidates, or nothing. */
@@ -37,10 +38,12 @@ export function nameWords(value: string): string[] {
 /**
  * Finds the row a name refers to.
  *
- * An exact match (same words in the same order) wins outright. Otherwise a row matches
- * when every meaningful word of one name is in the other, which is what makes "David"
- * find "David García" and "el Jarvis" find "Jarvis". Words of one or two letters do not
- * count ("la", "de", "el"): on their own they would make every name match.
+ * Each row is tried by its name and by every alias ("Pepe" finds José). An exact match
+ * (same words in the same order) wins, unless two rows match exactly, which is ambiguous:
+ * a nickname two people share. Otherwise a row matches when every meaningful word of one
+ * name is in the other, which is what makes "David" find "David García" and "el Jarvis"
+ * find "Jarvis". Words of one or two letters do not count ("la", "de", "el"): on their own
+ * they would make every name match.
  *
  * @param name - The name as the model sent it.
  * @param rows - The candidates, in the order they should be preferred.
@@ -50,14 +53,20 @@ export function findByName<T extends Named>(name: string, rows: T[]): NameMatch<
   const wanted = nameWords(name);
   if (wanted.length === 0) return { match: null, ambiguous: [] };
 
+  const exact: T[] = [];
   const partial: T[] = [];
   for (const row of rows) {
-    const other = nameWords(row.name);
-    if (other.length === 0) continue;
-    if (other.join(' ') === wanted.join(' ')) return { match: row, ambiguous: [] };
-    if (contains(wanted, other) || contains(other, wanted)) partial.push(row);
+    const names = [row.name, ...(row.aliases ?? [])]
+      .map(nameWords)
+      .filter((words) => words.length > 0);
+    if (names.some((words) => words.join(' ') === wanted.join(' '))) exact.push(row);
+    else if (names.some((words) => contains(wanted, words) || contains(words, wanted))) {
+      partial.push(row);
+    }
   }
 
+  if (exact.length === 1) return { match: exact[0]!, ambiguous: [] };
+  if (exact.length > 1) return { match: null, ambiguous: exact };
   if (partial.length === 1) return { match: partial[0]!, ambiguous: [] };
   return { match: null, ambiguous: partial };
 }

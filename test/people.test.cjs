@@ -154,3 +154,48 @@ test('the prompt carries name and relation, and points to list_people for the re
   // Volatile content stays after the stable rules (prefix cache).
   assert.ok(prompt.indexOf('Personas de su vida:') > prompt.indexOf('Cómo respondes:'));
 });
+
+test('findByName tries aliases, and a nickname two people share is ambiguous', () => {
+  const rows = [
+    { name: 'José', aliases: ['Pepe'] },
+    { name: 'Josefa', aliases: ['Pepa', 'la abuela'] },
+    { name: 'José Luis', aliases: ['Pepe'] },
+  ];
+  assert.equal(findByName('la abuela', rows).match.name, 'Josefa');
+  assert.deepEqual(findByName('Pepe', rows).ambiguous.map((row) => row.name), ['José', 'José Luis']);
+  assert.equal(findByName('josé', rows).match.name, 'José', 'an exact name beats a partial one');
+});
+
+test('save_person stores nicknames, finds the person by them, merges and removes', async () => {
+  const db = new FakeDb();
+  const ctx = context(db);
+  await savePerson.handler({ name: 'José', relation: 'hermano', aliases: ['Pepe'] }, ctx);
+
+  const byNickname = await savePerson.handler({ name: 'Pepe', notes: 'Vive en Bilbao', aliases: ['pepe', 'Pepito', 'José'] }, ctx);
+  assert.equal(byNickname.ok, true);
+  assert.equal(byNickname.data.name, 'José');
+  assert.deepEqual(byNickname.data.aliases, ['Pepe', 'Pepito'], 'no duplicate, never the name itself');
+  assert.equal(db.tables.people.length, 1);
+
+  const removed = await savePerson.handler({ name: 'José', remove_aliases: ['pepito'] }, ctx);
+  assert.deepEqual(removed.data.aliases, ['Pepe']);
+
+  const clash = await savePerson.handler({ name: 'Pepe', relation: 'vecino', is_new: true }, ctx);
+  assert.equal(clash.ok, false, 'a nickname already in use cannot name someone new');
+});
+
+test('list_people finds a person by nickname, and the prompt shows it', async () => {
+  const db = new FakeDb();
+  const ctx = context(db);
+  await savePerson.handler({ name: 'Josefa', relation: 'abuela', aliases: ['la yaya'] }, ctx);
+  const found = await listPeople.handler({ query: 'yaya' }, ctx);
+  assert.deepEqual(found.data.people.map((person) => person.name), ['Josefa']);
+
+  const { buildSystemPrompt } = load('prompts/system');
+  const prompt = buildSystemPrompt({
+    timezone: MADRID,
+    now: new Date('2026-03-12T07:10:00Z'),
+    people: [{ name: 'Josefa', aliases: ['la yaya'], relation: 'abuela' }],
+  });
+  assert.match(prompt, /- Josefa \(la yaya\): abuela/);
+});

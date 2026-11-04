@@ -125,6 +125,8 @@ export interface PersonRow {
   name: string;
   /** How he relates to them, in a few words: "pareja", "jefe", "amigo del colegio". */
   relation: string | null;
+  /** Nicknames he uses for them; found by name like the name itself. */
+  aliases: string[];
   notes: string | null;
   /** Month 1-12 and day 1-31, both set or both null. */
   birthday_month: number | null;

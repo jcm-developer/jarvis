@@ -256,6 +256,8 @@ create table if not exists people (
   user_id         uuid not null references users(id) on delete cascade,
   name            text not null,
   relation        text,
+  -- Nicknames he uses for them ("Pepe" for José): found by name like the name itself.
+  aliases         text[] not null default '{}',
   notes           text,
   birthday_month  smallint check (birthday_month between 1 and 12),
   birthday_day    smallint check (birthday_day between 1 and 31),
@@ -264,6 +266,8 @@ create table if not exists people (
   updated_at      timestamptz not null default now(),
   check ((birthday_month is null) = (birthday_day is null))
 );
+-- For a table created before nicknames existed; a no-op otherwise.
+alter table people add column if not exists aliases text[] not null default '{}';
 -- The injected index: most recently touched first.
 create index if not exists people_user_updated_idx on people (user_id, updated_at desc);
 -- The briefing's lookup: whose birthday is on a given day.

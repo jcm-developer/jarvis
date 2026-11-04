@@ -17,7 +17,7 @@ is how schema changes are applied.
 | `jobs` | Deferred work | `kind` (only `read_url`), `payload` jsonb, `state` pending/running/done/dead, `attempts`, `run_after` (also the backoff), `started_at`, `last_error` ([domains/jobs.md](domains/jobs.md)) |
 | `books` | Reading log | `status` read/reading/pending/abandoned; `rating` 1-5; `topics` and `notes` written by the model ([domains/books.md](domains/books.md)) |
 | `projects` | Project register | `status` active/paused/done/idea; `links` jsonb `[{label, url}]`; `description`, `notes` ([domains/projects.md](domains/projects.md)) |
-| `people` | People register | `name`, `relation`, `notes`; `birthday_month` and `birthday_day` (both or neither, checked), `birth_year` optional ([domains/people.md](domains/people.md)) |
+| `people` | People register | `name`, `relation`, `aliases` text[] (nicknames), `notes`; `birthday_month` and `birthday_day` (both or neither, checked), `birth_year` optional ([domains/people.md](domains/people.md)) |
 | `tool_call_logs` | Audit trail of every tool call (and snooze presses) | `tool_name`, `arguments`, `result`, `success`, `error`, `duration_ms`; `conversation_id` set null on delete. Read by the weekly review ([domains/cron.md](domains/cron.md)) |
 
 All user-owned tables cascade on `users` delete. Indexes: `messages (conversation_id,

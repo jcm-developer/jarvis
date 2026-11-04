@@ -20,21 +20,22 @@ an optional birthday, and the birthday is the one field the cron acts on.
 ## Data
 
 `people` ([database.md](../database.md)): `name`, `relation` (a few words: "hermana", "jefe"),
-`notes`, `birthday_month` and `birthday_day` (both or neither), `birth_year` (only when said).
+`aliases` (the nicknames he uses: "Pepe" for José, "la abuela"), `notes`, `birthday_month` and
+`birthday_day` (both or neither), `birth_year` (only when said).
 
 ## Tools
 
 | Tool | Parameters and behaviour |
 |---|---|
-| `save_person` | `name`, `relation` (80 chars), `notes` (600, replaces), `birthday` (`MM-DD` or `YYYY-MM-DD`), `is_new`. Updates the person the name matches, or creates one |
-| `list_people` | `query` over name, relation and notes; `limit` (20, max 50) |
+| `save_person` | `name`, `relation` (80 chars), `aliases` (merged), `remove_aliases`, `notes` (600, replaces), `birthday` (`MM-DD` or `YYYY-MM-DD`), `is_new`. Updates the person the name or a nickname matches, or creates one |
+| `list_people` | `query` over name, nicknames, relation and notes; `limit` (20, max 50) |
 | `delete_person` | `person_id`. Confirms first; for duplicates or mistakes |
 
 ## Flow
 
-1. Every message injects name and relation of up to 40 people, most recently touched first
-   (`loadPeople`), after the projects. About six tokens a person; notes and birthdays stay behind
-   `list_people`.
+1. Every message injects name, nicknames and relation of up to 40 people, most recently touched
+   first (`loadPeople`), after the projects: "José (Pepe): hermano". About six tokens a person;
+   notes and birthdays stay behind `list_people`.
 2. When he mentions someone with a lasting fact, the model calls `save_person` unprompted.
    Mentioning someone again touches `updated_at`, which keeps them in the index.
 3. The briefing reads `loadBirthdays` for today and tomorrow and opens with them: "Hoy es el
@@ -45,6 +46,11 @@ an optional birthday, and the birthday is the one field the cron acts on.
 - **Same name, same row**, matched by words (`findByName`): "David" finds "David García". When
   several fit, none is chosen and the candidates go back to the model, which asks. Guessing makes
   a duplicate with half the data in each.
+- **A nickname is the same person, never a new row.** Without it "Pepe" missed José and created
+  a duplicate. Nicknames are found like names (`findByName` tries the name and every alias), merge
+  without repeats (compared by words, never the name itself, at most 5) and are dropped with
+  `remove_aliases`. Two people sharing a nickname make it ambiguous, so the model asks.
+  `is_new=true` with a name already used as anyone's name or nickname is refused.
 - **A contradicting relation stops the save.** "Marta" the sister and Marta from work share a
   name; a save for "Marta, compañera" that matched the sister would silently rewrite who she is.
   The model asks, then calls again with `is_new=false` (same person, relation changes) or
