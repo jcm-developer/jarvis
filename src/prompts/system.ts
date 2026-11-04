@@ -330,6 +330,11 @@ export function buildSystemPrompt({
     '- Si un mensaje contiene varias cosas que hacer, lánzalas todas en la misma',
     '  respuesta, una llamada por cada una. No las hagas de una en una ni preguntes',
     '  cuál primero.',
+    // Telegram lets him edit a sent message, and the edit arrives as a message of its own.
+    '- Un mensaje que empieza por [editado] es él corrigiendo uno que ya te mandó. Si',
+    '  con la versión anterior ya apuntaste algo (una tarea, una cita), cámbialo con',
+    '  update_task o update_event en vez de crear otro; si no hiciste nada, atiéndelo',
+    '  como uno nuevo.',
     '- Antes de crear una tarea, mira el historial: si ya la creaste en esta',
     '  conversación, no la repitas. Que el usuario vuelva a mencionarla no significa',
     '  que quiera otra igual.',

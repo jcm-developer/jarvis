@@ -46,6 +46,11 @@ export interface AgentInput {
   source?: 'text' | 'voice' | 'photo';
   /** What the STT returned, when the message came from audio. */
   transcriptRaw?: string;
+  /**
+   * Whether this is an edit of a message already handled. The model and the history see
+   * it marked (see `editedLabel`); the date guardrails keep reading the raw text.
+   */
+  edited?: boolean;
   image?: AgentImage;
 }
 
@@ -117,13 +122,18 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
   // New turns from this interaction. They are persisted in one go at the end, not as
   // they happen: a half-saved turn (an assistant with tool_calls but without their
   // results) is context the API rejects with a 400.
+  // An edit is marked where the model reads it, so it corrects what it did for the
+  // earlier version instead of doing it again: running an edited "a las 6" as a new
+  // message used to leave the "a las 5" task in place and add a second one.
+  const shownText = input.edited ? editedLabel(input.text) : input.text;
+
   const newTurns: StoredTurn[] = [
     {
       role: 'user',
       // With a photo the stored text carries a marker. Without it the caption would be
       // read back on the following turns as though it had arrived on its own, and the
       // model would have no idea where the three tasks it created came from.
-      content: input.image ? photoLabel(input.text) : input.text,
+      content: input.image ? photoLabel(shownText) : shownText,
       source: input.source ?? 'text',
       ...(input.transcriptRaw ? { transcriptRaw: input.transcriptRaw } : {}),
       ...(input.image ? { attachmentRef: input.image.ref } : {}),
@@ -163,7 +173,7 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
     ...toLLMMessages(history),
     {
       role: 'user',
-      content: input.text || null,
+      content: shownText || null,
       // How the photo is written on the wire is the adapter's business (src/llm): from
       // here it is bytes with a mime type.
       ...(input.image
@@ -353,6 +363,17 @@ async function buildConfirmationPrompt(
  */
 function photoLabel(caption: string): string {
   return caption ? `[foto] ${caption}` : '[foto]';
+}
+
+/**
+ * Marks the text of an edited message, the way the system prompt tells the model to read
+ * it (an edit corrects what was done for the earlier version).
+ *
+ * @param text - The edited text, possibly empty.
+ * @return The text with the marker in front.
+ */
+function editedLabel(text: string): string {
+  return text ? `[editado] ${text}` : '[editado]';
 }
 
 /**

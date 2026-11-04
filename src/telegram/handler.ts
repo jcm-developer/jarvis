@@ -102,7 +102,13 @@ export async function handleUpdate(update: TelegramUpdate, ctx: HandlerContext):
   const message = update.message ?? update.edited_message;
   if (!message) return;
 
-  const result = await withTyping(ctx, () => buildReply(message, ctx));
+  // An edit is a correction of something already handled, not a new request. Commands
+  // are not re-run at all (an edited /reset must not wipe the history again); the rest
+  // goes to the agent marked as an edit.
+  const edited = !update.message;
+  if (edited && message.text?.trim().startsWith('/')) return;
+
+  const result = await withTyping(ctx, () => buildReply(message, ctx, edited));
 
   if (result.kind === 'confirm') {
     await ctx.telegram.sendMessage(ctx.actor.chatId, result.text, {
@@ -126,9 +132,14 @@ type Reply = { kind: 'text'; text: string } | { kind: 'confirm'; text: string; t
  *
  * @param message - The incoming or edited message.
  * @param ctx - The handler context.
+ * @param edited - Whether the message is an edit of one already handled.
  * @return The text to send, or a confirmation with the token for its buttons.
  */
-async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promise<Reply> {
+async function buildReply(
+  message: TelegramMessage,
+  ctx: HandlerContext,
+  edited: boolean,
+): Promise<Reply> {
   const text = message.text?.trim();
 
   const voice = message.voice ?? message.audio;
@@ -144,7 +155,7 @@ async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promis
 
     // A photo carries its text in `caption`, not in `text`, so it is checked before the
     // audio branch and never mixed with it: a message is one thing or the other.
-    if (photo) return await replyToPhoto(photo, message, ctx);
+    if (photo) return await replyToPhoto(photo, message, ctx, edited);
 
     const prompt = text ?? (await transcribeVoice(voice!, ctx));
     // Transcription returns an already formatted Reply when it fails.
@@ -157,7 +168,13 @@ async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promis
       : { source: 'voice' as const, transcriptRaw: prompt };
 
     return await runAgent(
-      { chatId: ctx.actor.chatId, from: asPrincipal(message.from), text: prompt, ...origin },
+      {
+        chatId: ctx.actor.chatId,
+        from: asPrincipal(message.from),
+        text: prompt,
+        edited,
+        ...origin,
+      },
       ctx,
     );
   } catch (error) {
@@ -176,12 +193,14 @@ async function buildReply(message: TelegramMessage, ctx: HandlerContext): Promis
  * @param sizes - The versions of the photo Telegram sent.
  * @param message - The message carrying it, for the caption and the sender.
  * @param ctx - The handler context.
+ * @param edited - Whether this is an edited caption on a photo already handled.
  * @return The agent's reply, or an explanation when the photo cannot be used.
  */
 async function replyToPhoto(
   sizes: TelegramPhotoSize[],
   message: TelegramMessage,
   ctx: HandlerContext,
+  edited: boolean,
 ): Promise<Reply> {
   // Asked before downloading anything: with a text-only model the photo would come down,
   // spend the budget, and come back as a 400 from the provider.
@@ -251,6 +270,7 @@ async function replyToPhoto(
       // The caption is user text and does feed the date guardrails. Empty when there is
       // none, which is precisely the case the confirmation exists for.
       text: message.caption?.trim() ?? '',
+      edited,
       source: 'photo',
       image: { mimeType: PHOTO_MIME_TYPE, data: bytes, ref: size.file_id },
     },

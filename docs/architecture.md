@@ -45,8 +45,11 @@ deferred jobs                                                               (dom
 Browser → /voice (bearer token) → STT → same agent, channel 'voice' → TTS  (domains/voice-channel.md)
 ```
 
-`GET /` answers `jarvis ok` (a liveness probe). `edited_message` updates go through the agent
-again as a new message (they carry a new `update_id`).
+`GET /` answers `jarvis ok` (a liveness probe). `edited_message` updates carry a new `update_id`
+and are a correction, not a new request: an edited command is ignored, and the rest reaches the
+agent with `edited` set, so the model and the history read `[editado] <text>` and the prompt tells
+it to update what it did for the earlier version instead of creating it again. The date
+guardrails keep reading the raw text. Re-running edits as new messages used to duplicate tasks.
 
 The webhook must answer fast (Telegram retries after ~4 s) and the work must finish inside
 `waitUntil()`'s margin (~30 s, then silent cancellation). That pair of walls is why there is one
@@ -373,6 +376,4 @@ never reaches the model.
 
 ## Known gaps
 
-Found while auditing the code for this doc; not fixed yet.
-
-- **`edited_message` re-runs the agent**, so editing a message can create a task twice.
+None open. Gaps found while working go here, or straight into a GitHub issue.
