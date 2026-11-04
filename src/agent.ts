@@ -300,7 +300,7 @@ async function buildConfirmationPrompt(
   // The heading says where this came from. On a photo the list IS the summary of what
   // was understood, and the point of the phase is that the user reads it before
   // anything gets written.
-  const heading = fromPhoto ? 'De la foto saco esto:' : '¿Confirmas estas acciones?';
+  const heading = fromPhoto ? 'De la foto saco esto:' : 'Son varias cosas, ¿las hago?';
   return [heading, '', ...lines.map((line) => `• ${line}`)].join('\n');
 }
 

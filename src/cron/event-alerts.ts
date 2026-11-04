@@ -178,7 +178,7 @@ function buildAlertText(events: CalendarEventSummary[], timezone: string, now: D
   }
 
   return [
-    'Dentro de un rato tienes esto:',
+    'Dentro de un rato tienes:',
     '',
     ...events.map(
       (event) => `- ${formatTime(new Date(event.startAt!), timezone)} ${eventLabel(event)}`,

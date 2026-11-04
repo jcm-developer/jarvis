@@ -164,3 +164,15 @@ decisions, roadmap, one file per domain), `AGENTS.md` for the rules, `CLAUDE.md`
 and `scripts/check-docs.mjs` to catch mechanical drift. Comments follow Google-style JSDoc
 ([code-style.md](code-style.md)).
 Consequences: every change updates its docs in the same change (AGENTS.md, Section 4).
+
+## D18. Jarvis has a voice, and the cron writes in it (2026-11-04)
+Status: accepted
+Context: the replies sounded like a generic assistant ("¡Perfecto! He creado la tarea...",
+"¿Necesitas algo más?"). The prompt opened with "el asistente personal de un desarrollador",
+gave tone four lines after two hundred lines of rules, and the briefing and weekly review,
+saved to the history as Jarvis's turns, were laid out as reports the model then imitated.
+Decision: the prompt opens with who Jarvis is and how it talks, with "así no, así sí" examples,
+and ends its stable part with a short read-back check; rules lose their capitals. The cron keeps
+composing in code (D7) but writes sentences (`src/lib/prose.ts`).
+Consequences: a few hundred more cached prompt tokens. Whether `gpt-6-luna` keeps the date and
+title rules as well with the softer wording is only measurable in production.

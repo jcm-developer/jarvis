@@ -45,6 +45,11 @@ Every message is **composed in code**, without the model ([decisions.md](../deci
 zero tokens, nothing invented. Job summaries are the one exception. Every proactive message is
 saved to the history as an assistant row, so replies to it have a referent.
 
+Because they land in the history as Jarvis's own turns, they are **written as sentences, not as
+forms** (`src/lib/prose.ts`, [decisions.md](../decisions.md) D18): a briefing laid out as
+"Agenda:" / "Vencidas:" taught the model to answer like a report. `sentenceOrList` keeps up to
+three items inside a sentence and falls back to a dash list beyond that.
+
 ## Reminders
 
 Two classes of alert, two parallel queries (disjoint sets, merged and de-duplicated by id anyway):
@@ -122,16 +127,17 @@ At the user's **local** `BRIEFING_HOUR` (8), computed with `Intl` on every tick
 ```
 Buenos días. Hoy es jueves, 20 de agosto.
 
-Agenda:
-- 09:30-10:15 Dentista
-- 13:00-14:00 una cita privada
+En el calendario: Dentista a las 9:30 y una cita privada a las 13:00.
 
-Todo el día:
-- Cumpleaños de Ana
+Todo el día: Cumpleaños de Ana.
 
-Vencidas:
-- Pagar el seguro (18 ago, 10:30)
+Para hoy: llamar a David a las 12:00 (urgente).
+
+Se te quedó atrás: pagar el seguro (del 18 de agosto).
 ```
+
+Appointment titles follow a colon and keep their case (a name like "David" must not be
+lowercased); task titles are verb phrases and are lowercased inside the sentence.
 
 ## Weekly review (phase 13)
 
@@ -153,7 +159,11 @@ the line that matters and the reason the phase exists.
   is named after two postponements, only while still pending.
 - Closed titles come from `complete_task` log rows, not from `tasks`: a recurring task never
   closes, it moves.
-- Caps: 5 closed, 3 overdue, 5 postponed shown; 200 log rows and 100 pending tasks read.
+- Caps: 5 closed, 3 overdue, 5 postponed shown (the rest as "y N más"); 200 log rows and 100
+  pending tasks read.
+- Worded as sentences like the briefing: "Has cerrado 2: pagar la luz y llamar al banco.",
+  "Te quedan 3 pendientes, y una va con retraso: ...", "Y una que llevas aplazando: renovar el
+  DNI (3 veces desde el 10 de octubre)." A week with nothing closed is still said plainly.
 
 ## Invariants
 

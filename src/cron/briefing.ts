@@ -8,12 +8,12 @@ import type { Deadline } from '../lib/deadline';
 import { eventLabel, timedEvents } from '../lib/events';
 import {
   endOfLocalDay,
+  formatDay,
   formatLongDate,
-  formatShortDateTime,
-  formatTime,
   localNow,
   startOfLocalDay,
 } from '../lib/localtime';
+import { clock, lowerFirst, sentenceOrList } from '../lib/prose';
 import type { TelegramClient } from '../telegram/client';
 import { MIN_CALENDAR_MS } from '../tools/calendar';
 import type { Env } from '../types';
@@ -21,10 +21,9 @@ import type { Env } from '../types';
 /**
  * @fileoverview Daily briefing: what today holds, once a day and at the user's local hour.
  *
- * The text is composed here, without going through the model. It is a list of
- * appointments and tasks with dates: the LLM would add nothing and would add cost,
- * latency and the chance of inventing something that is not there. The briefing has to
- * be boring and exact.
+ * The text is composed here, without going through the model: the LLM would add cost,
+ * latency and the chance of inventing something that is not there. Exact, but written as
+ * sentences a person would send, not as a report (see buildBriefingText).
  */
 
 /** The "already sent today" marker expires on its own; no cleanup needed. */
@@ -165,7 +164,7 @@ async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] 
  * @param now - The tick's current time.
  * @return The plain-text message ready to send.
  */
-function buildBriefingText(
+export function buildBriefingText(
   tasks: TaskRow[],
   events: CalendarEventSummary[] | null,
   timezone: string,
@@ -196,9 +195,6 @@ function buildBriefingText(
   const timed = timedEvents(events ?? []);
   const allDay = (events ?? []).filter((event) => event.allDay);
 
-  const header = `${greeting(localNow(now, timezone).hour)}. Hoy es ${formatLongDate(now, timezone)}.`;
-  const lines = [header];
-
   const nothingAtAll =
     timed.length === 0 &&
     allDay.length === 0 &&
@@ -206,71 +202,100 @@ function buildBriefingText(
     today.length === 0 &&
     undatedUrgent.length === 0;
 
+  // Written as sentences, not as a form with "Agenda:" and "Vencidas:" headings. It is
+  // saved to the history as Jarvis's own turn, so a report here teaches the model to
+  // answer like one. Up to three items go inside a sentence; a busier day falls back to a
+  // list, which is still clearer than a sentence nobody can parse.
+  const blocks: string[] = [
+    `${greeting(localNow(now, timezone).hour)}. Hoy es ${formatLongDate(now, timezone)}.`,
+  ];
+
   if (nothingAtAll) {
     // With no calendar there is no way to promise an empty day: what can be said is
     // what was actually read.
-    lines.push(
-      events === null ? 'No tienes tareas apuntadas para hoy.' : 'No tienes nada apuntado para hoy.',
+    blocks.push(
+      events === null
+        ? 'De tareas no tienes nada para hoy.'
+        : 'No tienes nada apuntado para hoy, día libre.',
     );
   }
 
   if (timed.length > 0) {
-    lines.push('', 'Agenda:');
-    for (const event of timed) {
-      const from = formatTime(new Date(event.startAt!), timezone);
-      const to = formatTime(new Date(event.endAt!), timezone);
-      lines.push(`- ${from}-${to} ${eventLabel(event)}`);
-    }
+    blocks.push(
+      sentenceOrList(
+        'En el calendario',
+        timed.map((event) => `${eventLabel(event)} a las ${clock(new Date(event.startAt!), timezone)}`),
+        timed.map((event) => {
+          const from = clock(new Date(event.startAt!), timezone);
+          const to = clock(new Date(event.endAt!), timezone);
+          return `${from}-${to} ${eventLabel(event)}`;
+        }),
+      ),
+    );
   }
 
   if (allDay.length > 0) {
-    lines.push('', 'Todo el día:');
-    for (const event of allDay) {
-      lines.push(`- ${eventLabel(event)}`);
-    }
-  }
-
-  if (overdue.length > 0) {
-    lines.push('', 'Vencidas:');
-    for (const task of overdue) {
-      lines.push(`- ${task.title} (${formatShortDateTime(new Date(task.due_at!), timezone)})`);
-    }
+    const labels = allDay.map(eventLabel);
+    blocks.push(sentenceOrList('Todo el día', labels, labels));
   }
 
   if (today.length > 0) {
-    lines.push('', 'Hoy:');
-    for (const task of today) {
-      lines.push(`- ${formatTime(new Date(task.due_at!), timezone)} ${task.title}${flag(task)}`);
-    }
+    blocks.push(
+      sentenceOrList(
+        'Para hoy',
+        today.map((task) => `${lowerFirst(task.title)}${timeOf(task, timezone)}${flag(task)}`),
+        today.map((task) => `${clock(new Date(task.due_at!), timezone)} ${task.title}${flag(task)}`),
+      ),
+    );
+  }
+
+  if (overdue.length > 0) {
+    const items = overdue.map(
+      (task) => `${lowerFirst(task.title)} (del ${formatDay(new Date(task.due_at!), timezone)})`,
+    );
+    blocks.push(
+      sentenceOrList(overdue.length === 1 ? 'Se te quedó atrás' : 'Se te quedaron atrás', items, items),
+    );
   }
 
   if (undatedUrgent.length > 0) {
-    lines.push('', 'Sin fecha, prioridad alta:');
-    for (const task of undatedUrgent) {
-      lines.push(`- ${task.title}`);
-    }
+    const items = undatedUrgent.map((task) => lowerFirst(task.title));
+    blocks.push(sentenceOrList('Sin fecha pero urgente', items, items));
   }
 
   // A day full of meetings and no tasks must not read as though the task list had not
   // been checked. It is one line and it is the difference between "nothing pending" and
   // "nobody looked".
   if (timed.length + allDay.length > 0 && overdue.length + today.length === 0) {
-    lines.push('', 'De tareas no tienes nada para hoy.');
+    blocks.push('De tareas, nada para hoy.');
   }
 
   // Said at the end and in plain words: there is no model here to soften it, and a
   // briefing that quietly leaves the appointments out is worse than one that admits it.
   if (events === null && !nothingAtAll) {
-    lines.push('', 'No he podido leer tu calendario, así que las citas no están en esta lista.');
+    blocks.push('No he podido leer tu calendario, así que las citas no están aquí.');
   } else if (events === null) {
-    lines.push('Y no he podido leer tu calendario, así que puede que tengas alguna cita.');
+    blocks.push('Y no he podido leer tu calendario, así que puede que tengas alguna cita.');
   }
 
-  return lines.join('\n');
+  return blocks.join('\n\n');
+}
+
+/**
+ * Returns " a las 18:00" for a task due today, or nothing when the title already says
+ * the time ("Llamar a David a las seis" plus "a las 18:00" is more confusing than either).
+ *
+ * @param task - A task with a due date.
+ * @param timezone - The user's time zone.
+ * @return The time phrase with its leading space, or an empty string.
+ */
+function timeOf(task: TaskRow, timezone: string): string {
+  if (!task.due_at || /\ba\s+las?\s+/i.test(task.title)) return '';
+  return ` a las ${clock(new Date(task.due_at), timezone)}`;
 }
 
 function flag(task: TaskRow): string {
-  return task.priority === 1 ? ' (alta)' : '';
+  return task.priority === 1 ? ' (urgente)' : '';
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   startOfLocalDay,
   zonedInstant,
 } from '../lib/localtime';
+import { lowerFirst, sentenceOrList } from '../lib/prose';
 import type { TelegramClient } from '../telegram/client';
 import type { Env } from '../types';
 
@@ -31,7 +32,8 @@ import type { Env } from '../types';
  *
  * **Composed in code, like the briefing and for the same reason.** The model would add
  * cost, latency and the chance of inventing a task that is not on the list. A review has
- * to be boring and exact; the uncomfortable part is the data, not the wording.
+ * to be exact; the uncomfortable part is the data, not the wording, which is written as
+ * sentences a person would send (see src/lib/prose.ts).
  */
 
 /** The marker expires on its own, like the briefing's. */
@@ -330,45 +332,70 @@ export function buildReviewText(input: ReviewText): string {
     (task) => task.due_at !== null && new Date(task.due_at).getTime() < now.getTime(),
   );
 
-  const lines = [
+  // Sentences, not a scorecard ("Cerradas: 3." / "Pendientes: 5"): like the briefing, it
+  // lands in the history as Jarvis's turn and the model imitates what it sees there.
+  const blocks = [
     `Repaso de la semana, del ${formatDay(weekStart, timezone)} al ${formatDay(now, timezone)}.`,
-    '',
   ];
 
-  if (closed.length > 0) {
-    lines.push(`Cerradas: ${closed.length}.`);
-    for (const title of closed.slice(0, MAX_CLOSED_LISTED)) lines.push(`- ${title}`);
-    const rest = closed.length - MAX_CLOSED_LISTED;
-    if (rest > 0) lines.push(`- y ${rest} más.`);
-  } else {
+  if (closed.length === 0) {
     // Said plainly and without softening it. A review that finds a nice way to phrase a
     // week with nothing closed is a review that stops meaning anything.
-    lines.push('Cerradas: ninguna esta semana.');
-  }
-
-  lines.push('');
-  if (pending.length === 0) {
-    lines.push('No te queda nada pendiente.');
-  } else if (overdue.length > 0) {
-    const plural = overdue.length === 1 ? 'vencida' : 'vencidas';
-    lines.push(`Pendientes: ${pending.length}, y ${overdue.length} ya ${plural}:`);
-    for (const task of overdue.slice(0, MAX_OVERDUE_LISTED)) {
-      lines.push(`- ${task.title} (${formatShortDateTime(new Date(task.due_at!), timezone)})`);
-    }
-    const rest = overdue.length - MAX_OVERDUE_LISTED;
-    if (rest > 0) lines.push(`- y ${rest} vencida${rest === 1 ? '' : 's'} más.`);
+    blocks.push('Esta semana no has cerrado ninguna tarea.');
   } else {
-    lines.push(`Pendientes: ${pending.length}, ninguna vencida.`);
+    const shown = closed.slice(0, MAX_CLOSED_LISTED).map(lowerFirst);
+    const rest = closed.length - shown.length;
+    blocks.push(
+      sentenceOrList(
+        closed.length === 1 ? 'Has cerrado una' : `Has cerrado ${closed.length}`,
+        rest > 0 ? [...shown, `${rest} más`] : shown,
+        rest > 0 ? [...shown, `y ${rest} más`] : shown,
+      ),
+    );
   }
 
-  if (stalled.length > 0) {
-    lines.push('', 'Llevas aplazando:');
-    for (const entry of stalled) {
-      lines.push(
-        `- ${entry.title}: ${entry.times} veces desde el ${formatDay(entry.since, timezone)}.`,
+  if (pending.length === 0) {
+    blocks.push('No te queda nada pendiente.');
+  } else {
+    const left = pending.length === 1 ? 'Te queda una pendiente' : `Te quedan ${pending.length} pendientes`;
+    if (overdue.length === 0) {
+      blocks.push(`${left}, ${pending.length === 1 ? 'y va al día' : 'ninguna con retraso'}.`);
+    } else {
+      const shown = overdue
+        .slice(0, MAX_OVERDUE_LISTED)
+        .map((task) => `${lowerFirst(task.title)} (del ${formatDay(new Date(task.due_at!), timezone)})`);
+      const rest = overdue.length - shown.length;
+      const late =
+        overdue.length === pending.length
+          ? overdue.length === 1
+            ? 'y va con retraso'
+            : 'y todas van con retraso'
+          : overdue.length === 1
+            ? 'y una va con retraso'
+            : `y ${overdue.length} van con retraso`;
+      blocks.push(
+        sentenceOrList(
+          `${left}, ${late}`,
+          rest > 0 ? [...shown, `${rest} más`] : shown,
+          rest > 0 ? [...shown, `y ${rest} más`] : shown,
+        ),
       );
     }
   }
 
-  return lines.join('\n');
+  if (stalled.length > 0) {
+    const items = stalled.map(
+      (entry) =>
+        `${lowerFirst(entry.title)} (${entry.times} veces desde el ${formatDay(entry.since, timezone)})`,
+    );
+    blocks.push(
+      sentenceOrList(
+        stalled.length === 1 ? 'Y una que llevas aplazando' : 'Y estas las llevas aplazando',
+        items,
+        items,
+      ),
+    );
+  }
+
+  return blocks.join('\n\n');
 }

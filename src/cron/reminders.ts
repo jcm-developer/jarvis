@@ -9,6 +9,7 @@ import {
   localTomorrow,
   localYesterday,
 } from '../lib/localtime';
+import { lowerFirst } from '../lib/prose';
 import { nextOccurrence } from '../lib/recurrence';
 import type { InlineKeyboardButton, TelegramClient } from '../telegram/client';
 import { SNOOZE_OPTIONS, snoozeData } from '../tools/snooze';
@@ -316,17 +317,6 @@ function whenSuffix(task: TaskRow, timezone: string, now: Date): string | null {
   if (day === localYesterday(now, timezone)) return `ayer a las ${hour}`;
   if (day === localTomorrow(now, timezone)) return `mañana a las ${hour}`;
   return `el ${formatDayAndTime(due, timezone)}`;
-}
-
-/**
- * Lowercases the first letter: "Llamar a David" -> "llamar a David", which is how it reads
- * inside a sentence.
- *
- * @param title - The task title.
- * @return The title with its first character lowercased.
- */
-function lowerFirst(title: string): string {
-  return title.charAt(0).toLowerCase() + title.slice(1);
 }
 
 /**

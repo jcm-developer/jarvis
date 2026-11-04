@@ -85,6 +85,7 @@ Every file under `src/` appears here (enforced by `npm run check:docs`).
 | `src/lib/recurrence.ts` | Frequency vocabulary and `nextOccurrence` on local dates |
 | `src/lib/periods.ts` | Named periods ("mes_pasado") as local days; "hace 26 días" phrases |
 | `src/lib/events.ts` | `timedEvents`, `eventLabel` for cron messages |
+| `src/lib/prose.ts` | `sentenceOrList`, `joinSpanish`, `lowerFirst`, `clock`: cron messages as sentences |
 | `src/lib/slots.ts` | Interval arithmetic: `overlaps`, `mergeIntervals`, `freeGaps` |
 | `src/lib/text-match.ts` | Loose, accent-insensitive name matching; `EMPTY_SEARCH_NOTE` |
 | `src/telegram/guard.ts` | Secret header, `extractActor`, whitelist, KV dedupe |
@@ -295,14 +296,21 @@ Each tool's parameters are in its domain doc.
 `buildSystemPrompt` in `src/prompts/system.ts`. Spanish, because it is how the bot sounds. Never
 the tool descriptions (those are the schemas). Its order is not cosmetic:
 
-1. **Identity and surface**: who it is, and whether this turn is Telegram or the voice page.
+1. **Identity, surface and voice**: who Jarvis is (someone he trusts, not "an assistant"),
+   whether this turn is Telegram or the voice page, that "yo" in the rules means the code and is
+   said to him in first person, how it talks (no "¡Perfecto!" openers or "¿Algo más?" closers,
+   no narrating tool work) and five "así no, así sí" pairs. The first prompt said "el asistente
+   personal de un desarrollador" and the replies sounded exactly like that; examples moved the
+   register where adjectives had not.
 2. **What it can and cannot do**, enumerated. Without that list the model offered to search the
    internet and promised to "keep an eye on" alerts it never scheduled. Several lines are
    conditional and must stay in sync with the catalogue: photos (`supportsImages`), search
    (`TAVILY_API_KEY`), appointment heads-up (`EVENT_ALERT_MINUTES > 0`), voice-only rules.
 3. **Tool and style rules**: plain text, report only what tools returned, no flattery, and **ask
    rather than assume** (an explicit preference: two matching tasks or an ambiguous day get a
-   short question; when it does decide alone, it says what it assumed).
+   short question; when it does decide alone, it says what it assumed). Rules are written in
+   sentence case, not shouted in capitals. The stable part ends with a short "read it back before
+   sending" echo of the voice, right before the model writes.
 4. **The volatile part, last**: memories (30), active projects (12, one line each cut at 160
    characters), then the temporal context (Spanish date, ISO instant with offset, today, tomorrow,
    zone). The provider caches the common prefix and bills it at a fraction; the time changes every
