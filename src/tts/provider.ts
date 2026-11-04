@@ -3,10 +3,8 @@
  * voice does not know who produces it.
  *
  * Only `/voice` consumes this. It is NOT wired into the Telegram reply path, not even
- * behind a flag: answering a voice note with a voice note is phase 11 of the roadmap and
- * it has its own decisions to make (Opus so Telegram takes it as a voice note, text always
- * alongside the audio, what happens when the budget runs out). Reaching for this module
- * from `telegram/` would ship half of that phase by accident.
+ * behind a flag: answering a voice note with a voice note (phase 11) was dropped, because
+ * he prefers reading the reply on the phone even when he spoke. See docs/roadmap.md.
  */
 
 /** Per-call options for a synthesis. */

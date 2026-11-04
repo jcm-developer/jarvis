@@ -19,7 +19,7 @@ Closing a phase updates this table, the owning domain doc and the README status 
 | **8** | Overlap warning on create and free-slot search | ✅ Done | [domains/agenda.md](domains/agenda.md) |
 | **9** | "What should I do now?": tasks + agenda + clock in one answer | ✅ Done | [domains/agenda.md](domains/agenda.md) |
 | **10** | Images with vision: the universal capture | ✅ Done | [domains/inputs.md](domains/inputs.md) |
-| **11** | Audio replies (TTS) on Telegram | ⬜ Pending | below |
+| **11** | Audio replies (TTS) on Telegram | ❌ Dropped | below |
 | **12** | The briefing covering the day's meetings | ✅ Done | [domains/cron.md](domains/cron.md) |
 | **13** | The Sunday review | ✅ Done | [domains/cron.md](domains/cron.md) |
 | **14** | A heads-up before each appointment | ✅ Done | [domains/cron.md](domains/cron.md) |
@@ -61,19 +61,6 @@ Closing a phase updates this table, the owning domain doc and the README status 
 
 ## Pending phases
 
-### Phase 11: audio replies (TTS) on Telegram
-
-Answering a voice note with a voice note. The TTS layer already exists in `src/tts/` because the
-voice channel speaks its replies ([domains/voice-channel.md](domains/voice-channel.md)); what is
-missing is the Telegram half: `sendVoice` on the client and the decision of when to use it.
-
-- **Opus, not MP3.** That is what Telegram shows as a voice note without conversion; an MP3
-  arrives as a file attachment.
-- **Voice only when the message came in as voice, and the text always too.** An alert that only
-  arrives as audio cannot be read in a meeting.
-- **It goes at the end of the turn with whatever budget is left.** If it does not fit, the text is
-  sent and nothing is said: an audio is no reason to lose the reply.
-
 ### Phase 18: weather and travel time inside the alerts
 
 No new domain and no tool: it improves the message that already arrives every day. Calendar
@@ -109,6 +96,14 @@ already signs service-account JWTs, so the cost is one endpoint (`values.append`
 shared with the service account, plus a monthly summary from the cron. A sheet instead of an
 `expenses` table because the sheet is the report, and the user can pivot it without teaching
 Jarvis anything.
+
+### Phase 11: audio replies on Telegram (dropped)
+
+Dropped on 2026-11-04 at the user's request: even when he talks to Jarvis by voice note, reading
+the answer is more comfortable than listening to it. Spoken replies stay on the web voice page
+([domains/voice-channel.md](domains/voice-channel.md)), where there is nothing to read. If it ever
+comes back, the decisions were: Opus so Telegram shows a voice note, the text always alongside,
+and the audio only with whatever budget is left at the end of the turn.
 
 ### Phase 23: imputación de horas (dropped with 22)
 

@@ -99,9 +99,9 @@ timings.
 | `workers-ai` | `@cf/deepgram/aura-2-es` | `aquila` | Excellent Spanish, but ~409 Neurons a reply burns the free 10k/day in about two dozen replies |
 | `workers-ai` | `@cf/myshell-ai/melotts` | ignored | ~3 Neurons a reply; docs list only en/fr and `lang: "es"` has been reported failing. Verify before trusting it |
 
-TTS is **not** wired into Telegram on purpose: Telegram audio replies are phase 11 and have their
-own decisions (Opus voice notes, text always alongside). Nothing outside `src/voice/` imports
-`src/tts/`.
+TTS is **not** wired into Telegram on purpose: audio replies there (phase 11) were dropped,
+because reading the answer is more comfortable than hearing it even after a voice note
+([roadmap.md](../roadmap.md)). Nothing outside `src/voice/` imports `src/tts/`.
 
 ## Invariants
 
@@ -137,4 +137,4 @@ own decisions (Opus voice notes, text always alongside). Nothing outside `src/vo
 ## Related
 
 [architecture.md](../architecture.md) (channels, tool availability), [inputs.md](inputs.md) (STT
-providers), [operations.md](../operations.md) (env vars), [roadmap.md](../roadmap.md) (phase 11).
+providers), [operations.md](../operations.md) (env vars), [roadmap.md](../roadmap.md) (phase 11, dropped).
