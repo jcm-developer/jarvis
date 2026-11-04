@@ -29,6 +29,15 @@ here instead of restating them.
 - Pure, dependency-free logic (dates, intervals, text matching) goes in `src/lib/`, so it can
   be compiled and exercised on its own (see "Testing" in [operations.md](operations.md)).
 
+## Tests
+
+- One file per module or concern under `test/`, named `<module>.test.cjs`, CommonJS, with
+  `node:test` and `node:assert/strict` only. They load the compiled module with `load()` from
+  `test/helpers.cjs`, never from `src/` directly.
+- Fixed instants and an explicit zone (`MADRID`) in every date test; never `new Date()` for
+  the moment under test. Clock-change days and month and year ends are the cases worth having.
+- A test name says the behaviour in a sentence ("weekdays skip the weekend"), not the function.
+
 ## Comments
 
 Two kinds only:

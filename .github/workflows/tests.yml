@@ -1,0 +1,33 @@
+name: Tests
+
+# Jarvis's own check, kept apart from standards.yml (which project-standards overwrites on
+# update): typecheck, the same gate Workers Builds applies before deploying, and the
+# regression suite under test/ (npm test, see docs/operations.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test

@@ -53,8 +53,10 @@ jarvis/
 ├── docs/              # All project knowledge, see Section 3
 ├── src/               # The Worker (file map in docs/architecture.md)
 ├── supabase/          # schema.sql: idempotent, re-run to migrate
-├── scripts/           # logo.mjs (icons), check-docs.mjs (doc gate)
+├── scripts/           # logo.mjs (icons), check-docs.mjs (doc gate), test.mjs (npm test)
+├── test/              # Regression suite (node:test) over the compiled src/
 ├── assets/            # Logo and app icons
+├── tsconfig.test.json # CommonJS build of src/ for the tests, into .test-build/
 └── wrangler.toml      # Worker config: vars, bindings, cron
 ```
 
@@ -183,10 +185,12 @@ Full formats in [docs/workflow.md](docs/workflow.md).
 - **Gate before calling a task done:**
   1. `npm run typecheck`, always. It is the deploy gate: Workers Builds runs it and a push that
      does not compile is not deployed, so the bot silently stays on the previous version.
-  2. `npm run check:docs`.
-  3. For delicate logic (history, windows, budgets, dates, intervals), the scratch test
-     pattern in `docs/operations.md` (compile the module with `npx tsc` into the scratchpad and
-     exercise it from a `.mjs` with a `Db` double). It has caught real bugs; do not skip it.
+  2. `npm test`: the regression suite under `test/`. A change to dates, intervals, matching
+     or a cron message adds or updates its test there.
+  3. `npm run check:docs`.
+  4. For delicate logic that needs doubles (the agent loop, tools against a fake database or
+     provider), the scratch test pattern in `docs/operations.md`. It has caught real bugs; do
+     not skip it.
 - **No credentials locally.** There is no `.dev.vars`, so nothing can be tested against
   Supabase, Telegram or Google from here. If something can only be validated in production,
   say so plainly.

@@ -174,9 +174,18 @@ Plain text, one label per line, no aligned columns: Telegram renders a proportio
 
 ## Testing
 
-There is no test framework. For logic where a mistake is silent (dates, intervals, history,
-windows, budgets), compile the module on its own into the scratchpad and exercise it from a
-`.mjs`:
+**`npm test`** is the regression suite: `scripts/test.mjs` compiles `src/` to CommonJS in
+`.test-build/` (`tsconfig.test.json`, ignored by git), then runs `node --test` over
+`test/*.test.cjs` with `TZ=UTC`, so a test cannot pass only on one machine. Node built-ins only
+(`node:test`, `node:assert`): no framework and no `@types/node`, so the tests are plain
+CommonJS and load the build through `test/helpers.cjs` (`load('lib/slots')`). It covers the
+pure logic (`src/lib/`: local time and clock changes, periods, recurrence, relative delays,
+intervals, name matching, prose) and the cron composers. GitHub Actions runs typecheck and the
+suite on every push (`.github/workflows/tests.yml`).
+
+For what needs doubles (the agent loop, a tool against a fake database or calendar, the LLM
+adapter against a fake `fetch`) there is still the scratch pattern: compile into the scratchpad
+and exercise it from a script:
 
 ```bash
 # pure modules: no dependencies, compile alone

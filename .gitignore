@@ -9,3 +9,4 @@ dist/
 # Google service account keys: this repo is public
 *-key.json
 *service-account*.json
+.test-build/

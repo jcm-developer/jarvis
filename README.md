@@ -45,6 +45,7 @@ Spanish on purpose. Code and docs are in English.
 npm install
 npm run dev         # local server (needs .dev.vars, see .dev.vars.example)
 npm run typecheck   # the deploy gate
+npm test            # regression suite (dates, intervals, cron messages)
 npm run check:docs  # the docs still match the code
 npm run tail        # production logs
 ```

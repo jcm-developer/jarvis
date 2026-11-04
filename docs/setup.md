@@ -120,6 +120,7 @@ rate limit.
 npm install
 npm run dev         # wrangler dev
 npm run typecheck   # what CI runs
+npm test            # regression suite
 npm run check:docs  # docs still match the code
 npm run tail        # production logs
 ```

@@ -9,7 +9,8 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "check:docs": "node scripts/check-docs.mjs",
-    "tail": "wrangler tail"
+    "tail": "wrangler tail",
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "hono": "^4.6.0"
