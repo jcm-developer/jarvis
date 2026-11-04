@@ -152,7 +152,12 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
       content: buildSystemPrompt({
         timezone: identity.timezone,
         now: new Date(),
-        memories: memories.map((memory) => ({ key: memory.key, value: memory.value })),
+        memories: memories.memories.map((memory) => ({
+          key: memory.key,
+          value: memory.value,
+          updatedAt: memory.updated_at,
+        })),
+        moreMemories: memories.more,
         projects: projects.map((project) => ({
           name: project.name,
           description: project.description,

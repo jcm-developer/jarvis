@@ -287,6 +287,7 @@ type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 | `what_now` | [agenda](domains/agenda.md) | No | No | always |
 | `remember` | [memory](domains/memory.md) | No | Yes | always |
 | `recall` | [memory](domains/memory.md) | No | No | always |
+| `delete_memory` | [memory](domains/memory.md) | **Yes** | Yes | always |
 | `search_history` | [past](domains/past.md) | No | No | always |
 | `search_web` | [search](domains/search.md) | No | No | `TAVILY_API_KEY` set |
 | `read_url` | [search](domains/search.md) | No | Yes | always |
@@ -325,7 +326,8 @@ the tool descriptions (those are the schemas). Its order is not cosmetic:
    short question; when it does decide alone, it says what it assumed). Rules are written in
    sentence case, not shouted in capitals. The stable part ends with a short "read it back before
    sending" echo of the voice, right before the model writes.
-4. **The volatile part, last**: memories (30), active projects (12, one line each cut at 160
+4. **The volatile part, last**: memories (30, with their age past a month and a note when more
+   exist), active projects (12, one line each cut at 160
    characters), people (40, name and relation), then the temporal context (Spanish date, ISO instant with offset, today, tomorrow,
    zone). The provider caches the common prefix and bills it at a fraction; the time changes every
    minute, so placed first it would invalidate the whole prompt on every message, and the load is

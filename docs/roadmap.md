@@ -139,10 +139,6 @@ decision the dangerous failure: it is read back as fact months later.
 
 - **His professional profile written down.** No code: four `remember` calls. Listed so it is not
   mistaken for a feature.
-- **Memories that say how old they are.** `memories.updated_at` is thrown away by the prompt, so
-  last year's fact reads as current. Decide first what the model should do with an old fact. The
-  other half: the injection takes the 30 most recently touched rows, so facts drop out silently
-  once it fills.
 - **Gmail triage.** The service account cannot read a personal inbox (domain-wide delegation is a
   Workspace feature), so it means OAuth with a stored refresh token. The shape that holds is a
   label: only tagged mail comes in, and what comes out is commitments turned into tasks.

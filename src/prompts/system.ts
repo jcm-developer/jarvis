@@ -1,11 +1,21 @@
 import { isoLocal, localNow, localTomorrow } from '../lib/localtime';
+import { daysFromToday, relativeDays } from '../lib/periods';
 import type { Channel } from '../types';
 
-/** One long-term memory as it is injected into the prompt: a key and its value. */
+/** One long-term memory as it is injected into the prompt: a key, its value and its age. */
 export interface MemoryFact {
   key: string;
   value: string;
+  /** When it was last written, ISO. Shown as an age once it is older than a month. */
+  updatedAt?: string;
 }
+
+/**
+ * Age past which a memory carries "(hace N meses)" in the prompt. Younger facts are
+ * almost always still true, and labelling every line would be noise the model reads as
+ * doubt.
+ */
+const OLD_MEMORY_DAYS = 30;
 
 /** One line of the project index: what is injected, and all that is injected. */
 export interface ProjectFact {
@@ -25,6 +35,11 @@ export interface SystemPromptInput {
   timezone: string;
   now: Date;
   memories?: MemoryFact[];
+  /**
+   * Whether there are more memories stored than the ones injected. The injection takes the
+   * most recent ones up to a cap, and without this the model assumed the rest did not exist.
+   */
+  moreMemories?: boolean;
   /**
    * The projects in progress, name and one line each (phase 26).
    *
@@ -100,6 +115,7 @@ export interface SystemPromptInput {
  * @param input.timezone - The user's IANA time zone, for the current date and time.
  * @param input.now - The current instant.
  * @param [input.memories=[]] - Long-term memories to inject.
+ * @param [input.moreMemories=false] - Whether more memories exist than the ones injected.
  * @param [input.projects=[]] - Active projects to inject, name and one line each.
  * @param [input.people=[]] - People to inject, name and relation each.
  * @param [input.canSeeImages=false] - Whether the model reads images.
@@ -112,6 +128,7 @@ export function buildSystemPrompt({
   timezone,
   now,
   memories = [],
+  moreMemories = false,
   projects = [],
   people = [],
   canSeeImages = false,
@@ -354,6 +371,14 @@ export function buildSystemPrompt({
     '  que quiera otra igual.',
     '- Cuando el usuario cuente algo duradero sobre él (su trabajo, sus preferencias),',
     '  guárdalo con remember sin que tenga que pedírtelo.',
+    // Memories were write-only, and a fact from a year ago read as current. The age is
+    // given by the code; what to do with it is this rule.
+    '- Lo que sabes de él lleva entre paréntesis cuánto hace que lo apuntaste, si pasa de',
+    '  un mes. Un dato viejo puede haber cambiado: úsalo, pero si de él depende algo',
+    '  importante (dónde trabaja, dónde vive), confírmalo antes de darlo por hecho. Si te',
+    '  corrige, actualízalo con remember.',
+    '- Si te pide que olvides algo, bórralo con delete_memory y la clave exacta (la ves en',
+    '  lo que sabes de él o con recall). Si lo que quiere es corregirlo, es remember.',
     '- Tras usar una herramienta, cuéntaselo en una frase como se lo diría una persona',
     '  ("Apuntado, el jueves 6 a las 10:00 tienes el dentista"), no como un registro',
     '  ("He creado el evento Dentista"). Ni ids ni JSON.',
@@ -491,7 +516,15 @@ export function buildSystemPrompt({
     sections.push(
       '',
       'Lo que sabes de él:',
-      ...memories.map((memory) => `- ${memory.key}: ${memory.value}`),
+      ...memories.map((memory) => {
+        const days = memory.updatedAt
+          ? daysFromToday(new Date(memory.updatedAt), now, timezone)
+          : 0;
+        // The age is computed here, never by the model (docs/domains/dates.md).
+        const age = days <= -OLD_MEMORY_DAYS ? ` (${relativeDays(days)})` : '';
+        return `- ${memory.key}: ${memory.value}${age}`;
+      }),
+      ...(moreMemories ? ['(Hay más guardado que no cabe aquí: búscalo con recall.)'] : []),
     );
   }
 

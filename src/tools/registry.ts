@@ -4,7 +4,7 @@ import { findFreeSlots, whatNow } from './agenda';
 import { deleteBook, listBooks, logBook } from './books';
 import { searchHistory } from './history';
 import { createEvent, deleteEvent, listEvents, updateEvent } from './calendar';
-import { recall, remember } from './memory';
+import { deleteMemory, recall, remember } from './memory';
 import { deletePerson, listPeople, savePerson } from './people';
 import { deleteProject, listProjects, saveProject } from './projects';
 import { readUrl, searchWeb } from './search';
@@ -33,6 +33,7 @@ export const TOOLS: ToolDefinition[] = [
   whatNow,
   remember,
   recall,
+  deleteMemory,
   searchHistory,
   searchWeb,
   readUrl,
