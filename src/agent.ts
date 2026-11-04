@@ -233,11 +233,49 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
     });
 
     if (confirmable.length > 0) {
-      // Nothing from this turn is persisted: until the person says yes, nothing has
-      // happened that the model should remember.
-      const prompt = await buildConfirmationPrompt(confirmable, toolCtx, input.image !== undefined);
+      // Invalid JSON on a call that would wait for the button goes back to the model like
+      // any other tool error. It used to reach savePending unguarded, and the user got a
+      // generic failure for something the model fixes on its own in one more round. Every
+      // call of the response needs a result, so the valid ones are sent back unrun.
+      const parsed = confirmable.map((call) => ({ call, args: tryParseArguments(call) }));
+      if (parsed.some((entry) => entry.args === null)) {
+        newTurns.push(assistantTurn);
+        for (const call of response.toolCalls) {
+          const result: ToolResult = {
+            ok: false,
+            error: parsed.some((entry) => entry.call === call && entry.args === null)
+              ? INVALID_ARGUMENTS_ERROR
+              : 'No se ha ejecutado porque otra llamada de la misma respuesta venía mal. ' +
+                'Vuelve a mandarlas todas.',
+          };
+          messages.push({ role: 'tool', toolCallId: call.id, content: JSON.stringify(result) });
+          newTurns.push(toolTurn(call.id, result));
+        }
+        continue;
+      }
+
+      // The ordinary calls of the same response run now; only the confirmable ones wait.
+      // They used to be dropped: "borra la cita y apúntame comprar pan" asked about the
+      // deletion and silently lost the errand.
+      const summary = await runAlongsideConfirmation(
+        response.toolCalls.filter((call) => !confirmable.includes(call)),
+        response.content,
+        toolCtx,
+        newTurns,
+      );
+      // Persisted only when something was written: the history then says what was done,
+      // so the model does not repeat it. A confirmation alone still writes nothing, since
+      // until the person says yes nothing has happened that the model should remember.
+      if (summary) await saveTurns(db, identity.conversationId, newTurns);
+
+      const question = await buildConfirmationPrompt(
+        confirmable,
+        toolCtx,
+        input.image !== undefined,
+      );
+      const prompt = summary ? `${summary}\n\n${question}` : question;
       const token = await savePending(env, input.chatId, {
-        calls: confirmable.map((call) => ({ toolName: call.name, args: parseArguments(call) })),
+        calls: parsed.map(({ call, args }) => ({ toolName: call.name, args: args ?? {} })),
         prompt,
         // The caption travels with the pending action so the corrector still has it when
         // the button gets pressed. Without it the guardrails would see an empty message,
@@ -551,6 +589,23 @@ async function executeTool(call: ToolCall, ctx: ToolContext): Promise<ToolResult
  * @throws ToolValidationError When the arguments are not valid JSON, so the model retries.
  */
 function parseArguments(call: ToolCall): Record<string, unknown> {
+  const args = tryParseArguments(call);
+  if (args === null) throw new ToolValidationError(INVALID_ARGUMENTS_ERROR);
+  return args;
+}
+
+/** What the model reads when its arguments were not valid JSON. */
+const INVALID_ARGUMENTS_ERROR =
+  'Los argumentos no eran JSON válido. Vuelve a llamar a la herramienta.';
+
+/**
+ * Parses a tool call's JSON arguments without throwing.
+ *
+ * @param call - The tool call.
+ * @return The arguments object (empty when there are none or they are not an object), or
+ *     null when they are not valid JSON.
+ */
+function tryParseArguments(call: ToolCall): Record<string, unknown> | null {
   if (!call.arguments.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(call.arguments);
@@ -558,10 +613,65 @@ function parseArguments(call: ToolCall): Record<string, unknown> {
       ? (parsed as Record<string, unknown>)
       : {};
   } catch {
-    throw new ToolValidationError(
-      'Los argumentos no eran JSON válido. Vuelve a llamar a la herramienta.',
-    );
+    return null;
   }
+}
+
+/**
+ * Runs the ordinary calls of a response that also holds confirmable ones, and words what
+ * they wrote.
+ *
+ * The calls and their results are appended to `turns`, followed by the summary as an
+ * assistant turn, so the history that gets saved is a complete exchange: the next message
+ * sees that the errand was already written down. Reads run too (their results are part of
+ * that exchange) but are not named in the summary.
+ *
+ * @param calls - The non-confirmable calls of the response, in order.
+ * @param content - The assistant's text that came with the calls, if any.
+ * @param ctx - The tool context.
+ * @param turns - The turns of this interaction, appended to in place.
+ * @return The Spanish line saying what was done or failed, or null when nothing was written.
+ */
+async function runAlongsideConfirmation(
+  calls: ToolCall[],
+  content: string | null,
+  ctx: ToolContext,
+  turns: StoredTurn[],
+): Promise<string | null> {
+  if (calls.length === 0) return null;
+
+  const results: StoredTurn[] = [];
+  const stored: string[] = [];
+  const failures: string[] = [];
+  let wrote = 0;
+
+  for (const call of calls) {
+    const result = await executeTool(call, ctx);
+    results.push(toolTurn(call.id, result));
+    if (!getTool(call.name)?.mutates) continue;
+    if (result.ok) {
+      wrote++;
+      const line = describeStored(result.data);
+      if (line) stored.push(line);
+    } else {
+      failures.push(result.error);
+    }
+  }
+
+  if (wrote === 0 && failures.length === 0) return null;
+
+  const lines: string[] = [];
+  if (stored.length === 1) lines.push(`Hecho: ${stored[0]}.`);
+  else if (stored.length > 1) lines.push(['Hecho:', ...stored.map((line) => `- ${line}`)].join('\n'));
+  else if (wrote > 0) lines.push('Lo demás ya está hecho.');
+  if (failures.length > 0) lines.push(`No he podido con una parte: ${failures[0]}`);
+  const summary = lines.join('\n');
+
+  turns.push({ role: 'assistant', content, toolCalls: calls }, ...results, {
+    role: 'assistant',
+    content: summary,
+  });
+  return summary;
 }
 
 /**

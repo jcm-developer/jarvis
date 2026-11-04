@@ -212,7 +212,8 @@ for i in 1..MAX_AGENT_ITERATIONS:
     need MIN_ROOM_FOR_CALL_MS (4 s) left, else DeadlineExceededError
     res = llm.chat(messages, toolSchemas(env, channel), timeout = deadline.budgetFor(15 s))
     if no tool calls: persist the whole turn, return the text   (an empty reply is LLMError)
-    if any call needs confirmation: store them as ONE pending action, ask, return
+    if any call needs confirmation: run the other calls of the response, store the
+        confirmable ones as ONE pending action, ask, return
     run each call (errors become {ok:false, error}), log it to tool_call_logs,
     append assistant + tool messages
 iterations exhausted: return a canned "me he liado" sentence, persist nothing
@@ -226,8 +227,9 @@ iterations exhausted: return a canned "me he liado" sentence, persist nothing
 - **Errors stay in the history**, and that has a cost: after fixing a configuration, the model
   keeps answering from the old "not configured" result without calling the tool. `/reset` before
   testing again. Filtering errors out would remove the model's memory of what it already tried.
-- **Only text replies are persisted.** Turns that end in a confirmation, button results, snoozes,
-  exhausted iterations and errors write nothing to `messages`.
+- **Only text replies are persisted**, plus the part of a confirmation turn that already wrote
+  something (below). A confirmation alone, button results, snoozes, exhausted iterations and
+  errors write nothing to `messages`.
 
 ## The tool contract
 
@@ -329,7 +331,13 @@ until that day; leaving it would have the assistant denying, in writing, what it
 1. The model asks for a confirmable call (`requiresConfirmation`, or any write on a photo turn).
 2. The agent does **not** execute it. All confirmable calls of that response are stored as one
    pending action in KV (`pending:<chatId>:<token>`, 15 min TTL) with the user's text (a photo
-   caption feeds the date guardrails later); the other calls of the response are dropped.
+   caption feeds the date guardrails later). The other calls of the same response **run now**
+   (`runAlongsideConfirmation`): "borra la cita y apúntame comprar pan" writes the errand and
+   asks only about the deletion. When they wrote something, the question is prefixed with what
+   was done ("Hecho: ...") and that part of the turn is persisted, so the next message does not
+   redo it. They used to be dropped silently.
+   Invalid JSON on a confirmable call never reaches the pending action: every call of the
+   response gets a tool error back and the loop continues, so the model resends them.
 3. The user gets the `confirmationPrompt` sentences and two buttons, `✅ Confirmar` / `❌ Cancelar`
    (`ok:<token>` / `no:<token>`).
 4. The press takes the pending action (read and delete: pressing twice does not run twice) and
@@ -367,9 +375,4 @@ never reaches the model.
 
 Found while auditing the code for this doc; not fixed yet.
 
-- **Grouped confirmation drops reads.** When one call of a response needs confirmation, the
-  non-confirmable calls of that same response are discarded unexecuted.
-- **Malformed arguments on a confirmable call** reach `savePending`'s `parseArguments` outside any
-  `try`; the `ToolValidationError` is rethrown by `describeError` and the user sees a generic
-  failure instead of the model retrying.
 - **`edited_message` re-runs the agent**, so editing a message can create a task twice.
