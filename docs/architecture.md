@@ -221,15 +221,20 @@ interface LLMProvider {
 messages = [system prompt (with memories, projects, date), ...history, user message]
 for i in 1..MAX_AGENT_ITERATIONS:
     need MIN_ROOM_FOR_CALL_MS (4 s) left, else DeadlineExceededError
-    res = llm.chat(messages, toolSchemas(env, channel), timeout = deadline.budgetFor(15 s))
+    res = llm.chat(messages, toolSchemas(env, channel), timeout = deadline.budgetFor(15 s),
+                   toolChoice = last round ? none : auto)
     if no tool calls: persist the whole turn, return the text   (an empty reply is LLMError)
     if any call needs confirmation: run the other calls of the response, store the
         confirmable ones as ONE pending action, ask, return
     run each call (errors become {ok:false, error}), log it to tool_call_logs,
     append assistant + tool messages
 iterations exhausted: return a canned "me he liado" sentence, persist nothing
+    (only reachable if the provider ignores toolChoice none)
 ```
 
+- **The last round cannot call tools** (`toolChoice: 'none'`, tools still listed because the
+  history holds tool calls). With three rounds a model that spent them all searching used to end
+  in "me he liado", discarding what it had found; now it answers with it.
 - **Why a cap**: a confused model calls tools in a loop and burns quota. Production sets 3
   (`wrangler.toml`; the code default is 5): every round is a model call and all of them share the
   27 s.

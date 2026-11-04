@@ -73,9 +73,11 @@ llm.createProvider = () => ({
   name: 'fake',
   model: 'fake',
   supportsImages: false,
-  chat: async (wire) => {
+  chat: async (wire, _tools, options) => {
     seen.modelInputs.push(wire[wire.length - 1]);
-    return script.shift();
+    seen.options.push(options ?? {});
+    const next = script.shift();
+    return typeof next === 'function' ? next(options ?? {}) : next;
   },
 });
 
@@ -97,7 +99,7 @@ const reply = (calls, content = null) => ({
  * @return {Promise<Object>} The agent result.
  */
 async function turn(answers, input = {}) {
-  seen = { saved: [], pending: null, executed: [], modelInputs: [], userMessage: null };
+  seen = { saved: [], pending: null, executed: [], modelInputs: [], options: [], userMessage: null };
   script = answers;
   return runAgent(
     { chatId: 1, from: { id: 1 }, text: 'borra la cita del dentista y apúntame comprar pan', ...input },
@@ -159,4 +161,19 @@ test('an edited message reaches the model marked, while tools read the raw text'
   assert.equal(seen.modelInputs[0].content, '[editado] llamar a David mañana a las 6');
   assert.equal(seen.userMessage, 'llamar a David mañana a las 6');
   assert.equal(seen.saved[0][0].content, '[editado] llamar a David mañana a las 6');
+});
+
+test('the last round may not call tools, so lookups never end in "me he liado"', async () => {
+  // A model that would keep searching forever, and answers only when it may not call tools.
+  const searchOrAnswer = (options) =>
+    options.toolChoice === 'none'
+      ? reply([], 'No lo tenía apuntado, pero ya sé que María es tu novia.')
+      : reply([call(`s${seen.options.length}`, 'list_events', {})]);
+  const result = await turn([searchOrAnswer, searchOrAnswer, searchOrAnswer], {
+    text: '¿Te acuerdas de mi novia María?',
+  });
+  assert.equal(result.kind, 'text');
+  assert.equal(result.text, 'No lo tenía apuntado, pero ya sé que María es tu novia.');
+  assert.deepEqual(seen.options.map((o) => o.toolChoice ?? 'auto'), ['auto', 'auto', 'none']);
+  assert.equal(seen.saved.length, 1, 'the answered turn is persisted');
 });

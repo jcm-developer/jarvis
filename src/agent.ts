@@ -206,8 +206,13 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
     }
 
     const started = Date.now();
+    // The last round may not call tools. In production there are three, and a model that
+    // spent them all searching ("novia, pareja...") ended in "me he liado", throwing away
+    // what it had found; now the last one has to answer with it.
+    const lastRound = iteration === config.maxAgentIterations;
     const response = await provider.chat(messages, schemas, {
       timeoutMs: deadline.budgetFor(MAX_LLM_CALL_MS),
+      toolChoice: lastRound ? 'none' : 'auto',
     });
 
     console.info(

@@ -142,7 +142,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
           parameters: tool.parameters,
         },
       }));
-      body['tool_choice'] = 'auto';
+      body['tool_choice'] = options?.toolChoice ?? 'auto';
     }
 
     const response = await this.request(body, options?.timeoutMs ?? this.timeoutMs);

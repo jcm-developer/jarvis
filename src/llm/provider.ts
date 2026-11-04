@@ -78,6 +78,15 @@ export interface ChatOptions {
    * back into latency.
    */
   maxTokens?: number;
+  /**
+   * Whether the model may call the tools it is shown. 'auto' by default.
+   *
+   * 'none' keeps the tools in the request (a history that holds tool calls is rejected by
+   * some providers without them) while forcing a text answer. The agent uses it on its
+   * last round, so running out of rounds ends in a reply with what was found, not in a
+   * canned apology.
+   */
+  toolChoice?: 'auto' | 'none';
 }
 
 /** A chat model behind some provider's API. */

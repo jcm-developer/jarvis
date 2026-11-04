@@ -36,7 +36,9 @@ an optional birthday, and the birthday is the one field the cron acts on.
 1. Every message injects name, nicknames and relation of up to 40 people, most recently touched
    first (`loadPeople`), after the projects: "José (Pepe): hermano". About six tokens a person;
    notes and birthdays stay behind `list_people`.
-2. When he mentions someone with a lasting fact, the model calls `save_person` unprompted.
+2. When he mentions someone with a lasting fact, the model calls `save_person` unprompted. A
+   question counts: "¿te acuerdas de mi novia María?" says who María is, and the prompt tells
+   the model to save her instead of searching the history for what he has just said.
    Mentioning someone again touches `updated_at`, which keeps them in the index.
 3. The briefing reads `loadBirthdays` for today and tomorrow and opens with them: "Hoy es el
    cumpleaños de Ana (cumple 40)." Tomorrow's is there because it leaves time to buy a present.

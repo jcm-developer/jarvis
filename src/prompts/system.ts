@@ -446,6 +446,11 @@ export function buildSystemPrompt({
     '- Cuando mencione a alguien con un dato que sirva para más adelante (quién es, a qué',
     '  se dedica, su cumpleaños), guárdalo con save_person sin que te lo pida. Las',
     '  personas van ahí, no en remember.',
+    // Written after "¿te acuerdas de mi novia María?": the model searched the history three
+    // times for something he had just told it, and saved nothing.
+    '- Una pregunta también puede traer el dato: "¿te acuerdas de mi novia María?" te dice',
+    '  quién es María. Si no la tienes, guárdala con save_person y contesta; no busques en',
+    '  el historial algo que te acaba de contar.',
     '- Si la llama por un apodo ("Pepe", "la abuela"), guárdalo en aliases de esa misma',
     '  persona con save_person. No crees otra: el apodo es la misma persona.',
     '- Si save_person te dice que encaja con varias, o que ya hay alguien con ese nombre',
