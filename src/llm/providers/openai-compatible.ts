@@ -68,6 +68,12 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 2_000;
 
+/**
+ * Shortest attempt worth starting after the pause. A retry with less than this left would
+ * time out anyway, and it would do so after the caller's budget had already run out.
+ */
+const MIN_RETRY_ATTEMPT_MS = 3_000;
+
 /** An `LLMProvider` over the Chat Completions API of any OpenAI-compatible service. */
 export class OpenAICompatibleProvider implements LLMProvider {
   readonly name: string;
@@ -146,12 +152,19 @@ export class OpenAICompatibleProvider implements LLMProvider {
   /**
    * Posts the request, retrying once on network failures and retryable statuses.
    *
+   * `timeoutMs` covers every attempt and the pause between them, not each one: it is what
+   * the message's `Deadline` granted, and giving the retry a fresh full timeout is how a
+   * slow 503 used to run past `waitUntil()`'s margin and leave the user with no reply.
+   *
    * @param body - The Chat Completions payload.
-   * @param timeoutMs - Cap for each attempt, taken from the message's budget.
+   * @param timeoutMs - Total cap for all attempts, taken from the message's budget.
    * @return The successful HTTP response.
    */
   private async request(body: unknown, timeoutMs: number): Promise<Response> {
     let lastError: LLMError | undefined;
+    const endsAt = Date.now() + Math.max(1_000, timeoutMs);
+    // Whether a retry still fits: the pause plus an attempt long enough to be useful.
+    const roomForRetry = () => endsAt - Date.now() >= RETRY_DELAY_MS + MIN_RETRY_ATTEMPT_MS;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       let response: Response;
@@ -164,7 +177,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
             Accept: 'application/json',
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
+          signal: AbortSignal.timeout(Math.max(1, endsAt - Date.now())),
         });
       } catch (error) {
         // AbortSignal.timeout produces a TimeoutError; the rest are network failures.
@@ -179,7 +192,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
         }
 
         lastError = new LLMError('upstream', `${this.name}: ${detail}`);
-        if (attempt < MAX_ATTEMPTS) {
+        if (attempt < MAX_ATTEMPTS && roomForRetry()) {
           await sleep(RETRY_DELAY_MS);
           continue;
         }
@@ -198,7 +211,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
       const kind = response.status === 429 ? 'rate_limit' : 'upstream';
       lastError = new LLMError(kind, `${this.name}: ${detail}`, response.status);
 
-      if (RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS) {
+      if (RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS && roomForRetry()) {
         await sleep(RETRY_DELAY_MS);
         continue;
       }

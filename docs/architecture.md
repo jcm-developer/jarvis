@@ -196,7 +196,10 @@ interface LLMProvider {
   model supports function calling.
 - **Retries**: at most 2 attempts with a 2 s pause, only on 408, 429, 500, 502, 503, 504 and
   non-timeout network errors. Never on a timeout (it would double the worst case when already
-  late). 401/403 are `auth`.
+  late). The granted `timeoutMs` covers both attempts and the pause: each attempt gets what is
+  left, and the retry is skipped unless the pause plus 3 s (`MIN_RETRY_ATTEMPT_MS`) still fit.
+  A fresh full timeout per attempt used to run a slow 5xx past `waitUntil()`'s margin.
+  401/403 are `auth`.
 - Defaults: temperature 0.6, 800 output tokens; `<think>` blocks are stripped.
 
 ## The agent loop
@@ -372,6 +375,4 @@ Found while auditing the code for this doc; not fixed yet.
 - **`edited_message` re-runs the agent**, so editing a message can create a task twice.
 - **`read_url` has no `available`**: without `TAVILY_API_KEY` the prompt says it cannot open
   links while the schema is still offered (and Jina works keyless, so the tool does work).
-- **LLM retries can overrun the grant**: each attempt gets the full timeout again, so a slow 5xx,
-  the 2 s pause and a second attempt can exceed what the `Deadline` gave.
 - **`LOG_LEVEL` is parsed but never read.**
