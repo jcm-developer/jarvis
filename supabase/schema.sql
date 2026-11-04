@@ -296,3 +296,5 @@ alter table tasks          enable row level security;
 alter table books          enable row level security;
 alter table jobs           enable row level security;
 alter table tool_call_logs enable row level security;
+-- Missed when the table was added in phase 26; idempotent, so re-running the file fixes it.
+alter table projects       enable row level security;

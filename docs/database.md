@@ -27,8 +27,9 @@ created_at desc)`, `tasks (user_id, status, due_at)` and `(user_id, status, remi
 A `touch_updated_at` trigger maintains `updated_at` on `conversations`, `memories`, `tasks`,
 `books` and `jobs`. `projects.updated_at` is set by the code (`src/tools/projects.ts`).
 
-RLS is enabled on every table except `projects` (see Gotchas). It hardens the database should
-the anon key ever leak; the Worker bypasses it as `service_role`.
+RLS is enabled on every table. It hardens the database should the anon key ever leak; the
+Worker bypasses it as `service_role`. A new table adds its line to the RLS block at the end of
+`supabase/schema.sql` (`projects` was missed in phase 26 and only got it later).
 
 ## Conversation history
 
@@ -89,9 +90,8 @@ deleted from the Cloudflare dashboard.
 
 ## Gotchas
 
-- **`projects` has no RLS** (and no trigger, and no unique name). Every other table enables RLS;
-  this one was missed in phase 26. Harmless while only `service_role` connects, but it is a gap
-  in the hardening above.
+- **`projects` has no trigger and no unique name**: `updated_at` is set by the code and names
+  are matched in the handler (`src/lib/name-match.ts`).
 - **`users.timezone` is effectively `DEFAULT_TIMEZONE`.** `resolveIdentity`
   (`src/db/identity.ts`) upserts the user with `timezone: defaultTimezone` on every identity cache
   miss, and nothing else writes the column, so a manual edit is reverted within 30 days.
