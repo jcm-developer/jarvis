@@ -183,12 +183,15 @@ Plain text, one label per line, no aligned columns: Telegram renders a proportio
 (`node:test`, `node:assert`): no framework and no `@types/node`, so the tests are plain
 CommonJS and load the build through `test/helpers.cjs` (`load('lib/slots')`). It covers the
 pure logic (`src/lib/`: local time and clock changes, periods, recurrence, relative delays,
-intervals, name matching, prose) and the cron composers. GitHub Actions runs typecheck and the
+intervals, name matching, prose, birthdays, the weather sentence), the cron composers, tools
+against an in-memory database (`test/fake-db.cjs`), the Open-Meteo client against a fake
+`fetch`, and the agent loop with a scripted model (`test/agent.test.cjs`: doubles are installed
+by replacing exports on the CommonJS build, one process per test file). GitHub Actions runs typecheck and the
 suite on every push (`.github/workflows/tests.yml`).
 
-For what needs doubles (the agent loop, a tool against a fake database or calendar, the LLM
+For a one-off check that does not belong in the suite (a tool against a fake calendar, the LLM
 adapter against a fake `fetch`) there is still the scratch pattern: compile into the scratchpad
-and exercise it from a script:
+and exercise it from a script. Anything worth checking twice goes into `test/` instead:
 
 ```bash
 # pure modules: no dependencies, compile alone
