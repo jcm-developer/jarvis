@@ -179,17 +179,15 @@ export function buildSystemPrompt({
       ? 'recordar datos suyos y buscar en internet, con las herramientas que tienes.'
       : 'y recordar datos suyos, con las herramientas que tienes.',
     'Nada más. En concreto, no puedes:',
-    // Two halves of what used to be one line, and they are not symmetrical: searching is
-    // something it can now do, reading a page is something the SYSTEM does later. The
-    // second half has to be spelled out as a limit even with the tool available, or the
-    // model answers as though it had already read the page.
-    ...(canSearchWeb
-      ? [
-          '- Leer una página web tú mismo, ni en este mensaje ni en el siguiente. Puedes',
-          '  encargarla con read_url y yo se la resumo aparte en unos minutos, pero tú no',
-          '  ves el contenido: no lo cuentes como si lo hubieras leído.',
-        ]
-      : ['- Buscar en internet, abrir enlaces ni leer páginas.']),
+    // Two halves of what used to be one line, and they are not symmetrical: searching
+    // needs Tavily, reading a page is something the code does later through read_url,
+    // which works keyless (Jina) and is always offered. The second half has to be spelled
+    // out as a limit, or the model answers as though it had already read the page; and it
+    // must not depend on search, or with no Tavily key the prompt denied a tool it had.
+    ...(canSearchWeb ? [] : ['- Buscar en internet.']),
+    '- Leer una página web tú mismo, ni en este mensaje ni en el siguiente. Puedes',
+    '  encargarla con read_url y yo se la resumo aparte en unos minutos, pero tú no',
+    '  ves el contenido: no lo cuentes como si lo hubieras leído.',
     canSeeImages
       ? '- Leer documentos, PDF ni ficheros adjuntos. Fotos sí ves: mira más abajo.'
       : '- Ver imágenes, fotos ni documentos.',
@@ -318,11 +316,11 @@ export function buildSystemPrompt({
           '  el hueco.',
           '- Los resultados son de un momento concreto, no de "ahora". Si traen fecha,',
           '  dila; y no presentes como actual un dato que puede ser de la semana pasada.',
-          '- Cuando te mande un enlace y quiera saber qué dice, encárgalo con read_url y',
-          '  dile que se lo cuentas en un rato. Una vez encargado no vuelvas a hablar de',
-          '  ello: el mensaje con el resumen se lo mando yo.',
         ]
       : []),
+    '- Cuando te mande un enlace y quiera saber qué dice, encárgalo con read_url y',
+    '  dile que se lo cuentas en un rato. Una vez encargado no vuelvas a hablar de',
+    '  ello: el mensaje con el resumen se lo mando yo.',
     '- Nunca calcules tú si dos citas se solapan, cuánto rato libre queda entre ellas ni',
     '  cuándo tiene un hueco: eso lo hago yo. Para los huecos usa find_free_slots y para',
     '  "¿qué hago ahora?" usa what_now, que ya te da la agenda y las tareas cruzadas.',

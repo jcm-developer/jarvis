@@ -42,6 +42,9 @@ Looking things up, split in two so each half lands on a surface that can pay for
   `{url, question}` and tells the model the answer comes later.
 - **Provider: Jina Reader** (`https://r.jina.ai/<url>`): markdown out, extraction included, works
   without a key. `JINA_API_KEY` is optional and only raises the rate limit.
+- **Always offered, with or without Tavily.** The prompt's limit ("you cannot read a page
+  yourself, delegate it to `read_url`") and the rule on links do not depend on `canSearchWeb`:
+  they used to, and with no Tavily key the prompt denied a tool that was being offered.
 - **Cut by bytes, and say so.** The text is cut UTF-8-safely to 16,000 bytes (bytes protect the
   token count; a naive slice splits accented letters). The reader returns a `truncated` flag and
   the summariser is told the text is partial: a model that does not know it is reading half a page

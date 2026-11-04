@@ -54,7 +54,6 @@ compatibility_flags = ["nodejs_compat"]
 #    the Deploy button is pressed. Until then the Worker keeps running without them.
 [vars]
 DEFAULT_TIMEZONE = "Europe/Madrid"
-LOG_LEVEL = "info"
 
 # LLM provider. Switching is these two lines plus the matching API key: the agent's
 # code never notices.

@@ -96,7 +96,6 @@ export interface Env {
   TTS_PROVIDER?: string;
   TTS_MODEL?: string;
   TTS_VOICE?: string;
-  LOG_LEVEL?: string;
 }
 
 /* ------------------------------------------------------------------ *

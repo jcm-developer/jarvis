@@ -373,6 +373,3 @@ Found while auditing the code for this doc; not fixed yet.
   `try`; the `ToolValidationError` is rethrown by `describeError` and the user sees a generic
   failure instead of the model retrying.
 - **`edited_message` re-runs the agent**, so editing a message can create a task twice.
-- **`read_url` has no `available`**: without `TAVILY_API_KEY` the prompt says it cannot open
-  links while the schema is still offered (and Jina works keyless, so the tool does work).
-- **`LOG_LEVEL` is parsed but never read.**

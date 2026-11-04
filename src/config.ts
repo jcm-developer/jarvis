@@ -58,7 +58,6 @@ export interface Config {
    */
   dayStartHour: number;
   dayEndHour: number;
-  logLevel: 'debug' | 'info' | 'warn' | 'error';
 }
 
 const DEFAULT_MODELS: Record<ProviderName, string> = {
@@ -172,7 +171,6 @@ export function loadConfig(env: Env): Config {
     eventAlertMinutes: parseMinutes(env.EVENT_ALERT_MINUTES, 15),
     dayStartHour: sensibleDay ? dayStartHour : 9,
     dayEndHour: sensibleDay ? dayEndHour : 21,
-    logLevel: parseLogLevel(env.LOG_LEVEL),
   };
 }
 
@@ -224,16 +222,4 @@ function parseIdList(raw: string | undefined): Set<number> {
     .map((part) => Number.parseInt(part, 10))
     .filter((id) => Number.isSafeInteger(id));
   return new Set(ids);
-}
-
-function parseLogLevel(raw: string | undefined): Config['logLevel'] {
-  switch (raw) {
-    case 'debug':
-    case 'info':
-    case 'warn':
-    case 'error':
-      return raw;
-    default:
-      return 'info';
-  }
 }

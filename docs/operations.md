@@ -59,7 +59,6 @@ calendar could not be read and the heads-up stays quiet; nothing else breaks.
 | `EVENT_ALERT_MINUTES` | `15` | `15` | Heads-up notice, 0-120, 0 disables |
 | `DAY_START_HOUR` | `9` | `9` | Day window for free slots |
 | `DAY_END_HOUR` | `21` | `21` | Up to 24 (next midnight); an inverted window falls back to 9-21 |
-| `LOG_LEVEL` | `info` | `info` | Parsed but currently unused |
 
 ### Bindings and Worker settings
 
