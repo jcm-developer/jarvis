@@ -40,8 +40,9 @@ Two kinds only:
 
 Rules for both:
 
-- **Never an em dash (U+2014)** in a comment. Use a comma, colon, semicolon, period or
-  parentheses. Spanish product strings are exempt: they are not comments.
+- **Never an em dash (U+2014)** anywhere: comments, docs, commits and Spanish product strings
+  too. Use a comma, colon, semicolon, period or parentheses. `check-docs` fails on it in any
+  tracked file.
 - A comment that documents a declaration is always a `/** */` docblock, never `//`.
 - No loose `TODO` comments: either do it or add it to [roadmap.md](roadmap.md).
 - Do not comment the refactor itself ("moved from X", "renamed"): that belongs in the commit

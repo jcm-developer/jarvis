@@ -185,7 +185,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
 
   /* ---------- panel ---------- */
   /* The panel covers the bottom of the screen, and the button that opens it lives there
-     too — so once open it was hiding its own switch. Hence the backdrop and the handle:
+     too, so once open it was hiding its own switch. Hence the backdrop and the handle:
      four ways out instead of one that was buried. */
   #panelBack {
     position: fixed; inset: 0; z-index: 4; background: rgba(4,5,8,.6);
@@ -335,15 +335,15 @@ export const VOICE_TEST_PAGE = `<!doctype html>
   <div id="panelInner">
     <div>
       <h2>Te he oído</h2>
-      <p id="heard" class="empty">—</p>
+      <p id="heard" class="empty">·</p>
     </div>
     <div>
       <h2>Respuesta</h2>
-      <p id="said" class="empty">—</p>
+      <p id="said" class="empty">·</p>
     </div>
     <div id="noticeBox" class="hidden">
       <h2>Aviso</h2>
-      <p id="notice" style="color:#e8a33d">—</p>
+      <p id="notice" style="color:#e8a33d">·</p>
     </div>
     <div id="timesBox" class="hidden">
       <h2>Tiempos</h2>
@@ -402,8 +402,8 @@ export const VOICE_TEST_PAGE = `<!doctype html>
 
   // ---- the dotted sphere ------------------------------------------------
   // Ported from Jakub Antalik's thinking-orbs (MIT). Two things are taken from it: the
-  // shape —points on a sphere, drawn as flat 2D arcs with no filters at all, which is why
-  // it looks identical in every browser— and the idea that a state is a way of moving
+  // shape (points on a sphere, drawn as flat 2D arcs with no filters at all, which is why
+  // it looks identical in every browser) and the idea that a state is a way of moving
   // rather than a colour.
   //
   // The points are spread by the golden angle. A latitude/longitude grid is the obvious
@@ -432,7 +432,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
     // A single throw in here used to kill the animation for good: the rAF call was the
     // last statement, so anything that threw before it meant the frame never scheduled the
     // next one. And there was something that threw. The displacement pushes points past
-    // the unit sphere —up to about 1.8 when it bristles or scatters— so the depth used for
+    // the unit sphere (up to about 1.8 when it bristles or scatters), so the depth used for
     // the dot radius could come out negative, and canvas arc() with a negative radius
     // throws IndexSizeError. Loud audio or a long think, and the sphere froze mid-turn.
     //
@@ -462,7 +462,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
     var mid = css / 2, R = css * 0.3;
 
     // The audio drives this, smoothed here rather than at the source so both ends of a
-    // turn —microphone and reply— reach the sphere through the same filter.
+    // turn (microphone and reply) reach the sphere through the same filter.
     energy += (targetEnergy - energy) * 0.16;
     spin += state === 'thinking' ? 0.012 : 0.004;
     phase += 0.055;
@@ -652,7 +652,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
   var CALIBRATE_MS = 250;
   var MIN_RECORD_MS = 900;
   var MAX_RECORD_MS = 30000;
-  // Nobody said anything. Without this a tap —or a false wake— records the full 30 s of
+  // Nobody said anything. Without this a tap (or a false wake) records the full 30 s of
   // nothing before finding out, and the sphere sits there looking like it is working.
   var NO_SPEECH_MS = 3500;
   var micCtx = null, micAnalyser = null, meterTimer = null;
@@ -719,7 +719,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
   // ---- recording --------------------------------------------------------
   // MediaRecorder does not emit ogg/wav: it is Opus-in-WebM on Chrome and Firefox and
   // AAC-in-MP4 on Safari. Both are accepted by the endpoint, so nothing is converted here
-  // — the browser's own container is sent as-is with its Content-Type.
+  // and the browser's own container is sent as-is with its Content-Type.
   function pickMime() {
     var candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
     for (var i = 0; i < candidates.length; i++) {
@@ -732,7 +732,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
    * One microphone stream for the whole session.
    *
    * Held open rather than acquired per turn so that a wake word can start recording in
-   * milliseconds instead of after a permission round trip — by then the first word of the
+   * milliseconds instead of after a permission round trip; by then the first word of the
    * request is gone. Echo cancellation is not optional here: with the wake listener on,
    * the assistant's own reply comes back through the speakers and re-triggers it.
    */
@@ -871,7 +871,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
     var heard = response.headers.has('X-Jarvis-Transcript') ? header('X-Jarvis-Transcript') : localText;
     var reply = header('X-Jarvis-Reply');
     var notice = header('X-Jarvis-Notice');
-    fill('heard', heard, '(vacío — no se transcribió nada)');
+    fill('heard', heard, '(vacío: no se transcribió nada)');
     fill('said', reply, '(sin respuesta)');
     $('noticeBox').classList.toggle('hidden', !notice);
     $('notice').textContent = notice;
@@ -1204,7 +1204,7 @@ export const VOICE_TEST_PAGE = `<!doctype html>
   idle();
 
   // Resume the listener when it was left on. It is the user's own saved choice and the red
-  // pill says so from the first frame — but the browser can refuse to start a recogniser
+  // pill says so from the first frame, but the browser can refuse to start a recogniser
   // with no gesture behind it, so a failure here is silent and reversible.
   try {
     if (localStorage.getItem(WAKE_KEY) === '1' && token && wakeSupported()) setWake(true);

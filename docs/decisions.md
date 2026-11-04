@@ -176,3 +176,15 @@ and ends its stable part with a short read-back check; rules lose their capitals
 composing in code (D7) but writes sentences (`src/lib/prose.ts`).
 Consequences: a few hundred more cached prompt tokens. Whether `gpt-6-luna` keeps the date and
 title rules as well with the softer wording is only measurable in production.
+
+## D19. The project-standards workflow (2026-11-04)
+Status: accepted (refines D17)
+Context: the standard from `jcm-developer/project-standards` was only partly applied: docs and
+`AGENTS.md` existed, but there were no hooks, no CI, no issue workflow, and the commit rules
+were a Jarvis-only subset (feat, fix, chore).
+Decision: adopt the standard in full. Its skills are vendored in `.claude/skills/`; commits
+follow `docs/workflow.md` (every Conventional Commits type, one line, no trailer), every task
+starts as an issue in `jcm-developer/jarvis`, and `scripts/check-docs.mjs` is the standard's
+script plus the Jarvis-specific checks (file map, tool catalogue, env vars, doc paths).
+Consequences: no em dash anywhere, product strings included. The GitHub Actions check does not
+gate the Cloudflare deploy, which still runs on every push to `main`.

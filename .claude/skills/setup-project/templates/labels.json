@@ -1,0 +1,15 @@
+[
+  { "name": "type: feature", "color": "1d76db", "description": "New user-facing functionality" },
+  { "name": "type: bug", "color": "d73a4a", "description": "Something that does not work as intended" },
+  { "name": "type: tech-debt", "color": "5319e7", "description": "Cleanup, refactor or robustness work with no new feature" },
+  { "name": "type: docs", "color": "0075ca", "description": "Documentation only" },
+  { "name": "type: chore", "color": "ededed", "description": "Tooling, dependencies, CI or config" },
+  { "name": "size: S", "color": "ededed", "description": "Small: a few hours" },
+  { "name": "size: M", "color": "c2c2c2", "description": "Medium: about a day" },
+  { "name": "size: L", "color": "8a8a8a", "description": "Large: several days" },
+  { "name": "priority: high", "color": "b60205", "description": "Do next" },
+  { "name": "priority: medium", "color": "fbca04", "description": "Worth doing soon" },
+  { "name": "priority: low", "color": "c2e0c6", "description": "Nice to have" },
+  { "name": "status: blocked", "color": "000000", "description": "Waiting on another issue" },
+  { "name": "status: deferred", "color": "d93f0b", "description": "Postponed on purpose until a trigger condition is met" }
+]

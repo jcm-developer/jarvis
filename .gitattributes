@@ -11,3 +11,7 @@ package-lock.json -diff linguist-generated
 *.ico binary
 *.woff binary
 *.woff2 binary
+
+# Hooks and shell scripts run under sh: keep LF on every platform.
+.githooks/* text eol=lf
+*.sh text eol=lf

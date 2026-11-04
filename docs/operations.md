@@ -143,6 +143,12 @@ queue. The change touches only `src/index.ts` by design.
 push that does not compile is never deployed, and the bot silently stays on the previous version.
 Manual deploy: `npm run deploy`.
 
+**GitHub Actions** (`.github/workflows/standards.yml`) runs separately on every push to `main`
+and on pull requests: `node scripts/check-docs.mjs` and the commit-message format check
+(`.githooks/commit-msg`) over every pushed commit. It does not gate the Cloudflare deploy; it
+flags drift. Locally the same two checks run as git hooks once
+`git config core.hooksPath .githooks` is set.
+
 Schema changes are not deployed automatically: re-run `supabase/schema.sql` in the Supabase SQL
 editor ([database.md](database.md)).
 

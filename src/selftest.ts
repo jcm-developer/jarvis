@@ -91,7 +91,7 @@ export async function runSelfTest(deps: SelfTestDeps): Promise<string> {
     '',
     ...block('Base de datos', db, MAX_DB_MS),
     '',
-    `MODELO — ${config.llmProvider}, ${config.llmModel}`,
+    `MODELO: ${config.llmProvider}, ${config.llmModel}`,
     ...block('Sin nada', ping, MAX_PING_MS, 2),
     ...block('Con el prompt', prompted, MAX_PROMPT_MS, 2),
     ...block('Con prompt y herramientas', loaded, MAX_LOADED_MS, 2),
@@ -190,7 +190,7 @@ function block(label: string, result: Measurement, capMs: number, indent = 0): s
 function verdictOf(result: Measurement, capMs: number): string {
   if (result.notRun) return `sin comprobar, ${result.notRun}`;
   if (result.timedOut) return `NO CONTESTA, cortada a los ${secs(capMs)} s`;
-  if (result.problem) return `FALLA tras ${secs(result.ms)} s — ${result.problem}`;
+  if (result.problem) return `FALLA tras ${secs(result.ms)} s: ${result.problem}`;
   if (result.verdict) return `${result.verdict}, ${secs(result.ms)} s`;
   if (result.ms > SLOW_MS) return `LENTA, ${secs(result.ms)} s`;
   return `bien, ${secs(result.ms)} s`;

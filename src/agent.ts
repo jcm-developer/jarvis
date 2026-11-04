@@ -492,7 +492,7 @@ function describeStored(data: unknown): string | null {
           ? row['remind']
           : null;
 
-  return when ? `${title} — ${when}` : title;
+  return when ? `${title}, ${when}` : title;
 }
 
 /**
