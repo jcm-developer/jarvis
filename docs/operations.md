@@ -59,6 +59,8 @@ calendar could not be read and the heads-up stays quiet; nothing else breaks.
 | `EVENT_ALERT_MINUTES` | `15` | `15` | Heads-up notice, 0-120, 0 disables |
 | `DAY_START_HOUR` | `9` | `9` | Day window for free slots |
 | `DAY_END_HOUR` | `21` | `21` | Up to 24 (next midnight); an inverted window falls back to 9-21 |
+| `WEATHER_LATITUDE` | unset | off | Briefing weather location, -90 to 90. Both coordinates or the weather is off |
+| `WEATHER_LONGITUDE` | unset | off | -180 to 180 |
 
 ### Bindings and Worker settings
 
@@ -126,6 +128,7 @@ during processing harmless.
 | Photo download | 8 s, one retry if 10 s remain for the answer | `MAX_PHOTO_DOWNLOAD_MS`, `MIN_PHOTO_ANSWER_MS` |
 | Each calendar call | 10 s, not attempted below 3 s | `MAX_CALENDAR_MS`, `MIN_CALENDAR_MS` (`src/tools/calendar.ts`) |
 | Web search | 8 s, not attempted below 3 s | `MAX_SEARCH_MS`, `MIN_SEARCH_MS` |
+| Briefing weather | 3 s, not attempted below 1.5 s, read last | `WEATHER_MAX_MS`, `MIN_WEATHER_MS` (`src/cron/briefing.ts`) |
 | Bot API calls | fixed 8 s | `API_TIMEOUT_MS` (`src/telegram/client.ts`) |
 | Supabase requests | fixed 6 s | `TIMEOUT_MS` (`src/db/client.ts`) |
 

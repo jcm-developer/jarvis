@@ -114,6 +114,12 @@ rate limit.
 `VOICE_ENABLED = "true"` in `wrangler.toml` and a generated `VOICE_API_TOKEN`
 ([domains/voice-channel.md](domains/voice-channel.md)).
 
+### Weather in the briefing (phase 18)
+
+`WEATHER_LATITUDE` and `WEATHER_LONGITUDE` in `wrangler.toml` (or as dashboard vars), the
+coordinates of where he lives. Open-Meteo needs no key or account. Without both, the briefing
+simply has no weather line ([domains/cron.md](domains/cron.md)).
+
 ## Local development
 
 ```bash

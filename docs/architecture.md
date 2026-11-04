@@ -91,6 +91,7 @@ Every file under `src/` appears here (enforced by `npm run check:docs`).
 | `src/lib/prose.ts` | `sentenceOrList`, `joinSpanish`, `lowerFirst`, `clock`: cron messages as sentences |
 | `src/lib/slots.ts` | Interval arithmetic: `overlaps`, `mergeIntervals`, `freeGaps` |
 | `src/lib/name-match.ts` | `findByName`: the row a name refers to, by words; ambiguity returns candidates |
+| `src/lib/forecast.ts` | `forecastSentence`, `weatherLabel`: the briefing's weather line |
 | `src/lib/birthdays.ts` | `parseBirthday`, `birthdaysOn` (29 Feb on the 28th), `ageTurning` |
 | `src/lib/text-match.ts` | Loose, accent-insensitive name matching; `EMPTY_SEARCH_NOTE` |
 | `src/telegram/guard.ts` | Secret header, `extractActor`, whitelist, KV dedupe |
@@ -120,6 +121,9 @@ Every file under `src/` appears here (enforced by `npm run check:docs`).
 | `src/search/provider.ts` | `SearchProvider` contract, `SearchError` |
 | `src/search/index.ts` | `searchConfigured` gate and provider factory |
 | `src/search/tavily.ts` | Tavily client |
+| `src/weather/provider.ts` | `WeatherProvider` contract, `DayForecast`, `WeatherError` |
+| `src/weather/index.ts` | Weather provider factory |
+| `src/weather/open-meteo.ts` | Open-Meteo client: today's min, max, WMO code and rain probability |
 | `src/reader/provider.ts` | `PageReader` contract, `ReaderError`, byte-safe `cutToBytes` |
 | `src/reader/index.ts` | Reader factory |
 | `src/reader/jina.ts` | Jina Reader client |
@@ -169,6 +173,7 @@ chosen by an env var ([code-style.md](code-style.md)):
 | Calendar | `CalendarClient` | (one provider) | Google Calendar |
 | Search | `SearchProvider` | (one provider; `TAVILY_API_KEY` switches it on) | Tavily |
 | Reader | `PageReader` | (one provider) | Jina Reader |
+| Weather | `WeatherProvider` | (one provider; `WEATHER_LATITUDE` and `WEATHER_LONGITUDE` switch it on) | Open-Meteo (keyless) |
 
 There is no `*_PROVIDER` var for the single-provider layers on purpose: it would be dead
 configuration. The interface is what keeps swapping cheap.

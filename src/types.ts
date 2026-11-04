@@ -96,6 +96,9 @@ export interface Env {
   TTS_PROVIDER?: string;
   TTS_MODEL?: string;
   TTS_VOICE?: string;
+  /** Where the briefing's weather is for (phase 18). Both set, or the weather is off. */
+  WEATHER_LATITUDE?: string;
+  WEATHER_LONGITUDE?: string;
 }
 
 /* ------------------------------------------------------------------ *

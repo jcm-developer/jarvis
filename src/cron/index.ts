@@ -101,6 +101,7 @@ export async function runScheduled(env: Env, config: Config, deadline: Deadline)
         target,
         now,
         briefingHour: config.briefingHour,
+        weatherLocation: config.weatherLocation,
         deadline,
       });
       if (sent) briefings++;

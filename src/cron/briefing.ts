@@ -14,12 +14,15 @@ import {
   localTomorrow,
   startOfLocalDay,
 } from '../lib/localtime';
+import { forecastSentence } from '../lib/forecast';
 import { clock, joinSpanish, lowerFirst, sentenceOrList } from '../lib/prose';
 import type { TelegramClient } from '../telegram/client';
 import { MIN_CALENDAR_MS } from '../tools/calendar';
 import type { BirthdayToday } from '../tools/people';
 import { loadBirthdays } from '../tools/people';
 import type { Env } from '../types';
+import { createWeatherProvider } from '../weather';
+import type { DayForecast, WeatherLocation } from '../weather/provider';
 
 /**
  * @fileoverview Daily briefing: what today holds, once a day and at the user's local hour.
@@ -53,6 +56,13 @@ const MAX_TASKS = 25;
  */
 const CALENDAR_MAX_MS = 6_000;
 
+/**
+ * Cap for the weather read, and the least worth starting it with. It is the most
+ * dispensable line of the message, so it gets the least time and goes last.
+ */
+const WEATHER_MAX_MS = 3_000;
+const MIN_WEATHER_MS = 1_500;
+
 /** Appointments read for a single day. There are never more in one. */
 const DAY_EVENT_LIMIT = 20;
 
@@ -64,6 +74,8 @@ export interface BriefingDeps {
   target: CronTarget;
   now: Date;
   briefingHour: number;
+  /** Where the weather is for, or null when it is off. */
+  weatherLocation: WeatherLocation | null;
   deadline: Deadline;
 }
 
@@ -107,7 +119,10 @@ export async function sendBriefingIfDue(deps: BriefingDeps): Promise<boolean> {
     localTomorrow(now, target.timezone),
   ]);
 
-  const text = buildBriefingText(tasks, events, target.timezone, now, birthdays);
+  // Last of all: a third party for the most dispensable line. Null on any failure.
+  const forecast = await todaysWeather(deps);
+
+  const text = buildBriefingText(tasks, events, target.timezone, now, birthdays, forecast);
   await telegram.sendMessage(target.chatId, text);
 
   // The marker is written after sending: if Telegram fails, the next tick retries while
@@ -166,6 +181,41 @@ async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] 
 }
 
 /**
+ * Reads today's forecast, or returns null when the weather is off or could not be read.
+ *
+ * Same contract as the calendar read: null is not an error, it is a briefing without
+ * that line. Nobody asked for this message, so there is no one to notice a failure and
+ * ask again; losing the whole message to a weather provider would be absurd.
+ *
+ * @param deps - The briefing's dependencies; uses the location, budget and target.
+ * @return The forecast, or null.
+ */
+async function todaysWeather(deps: BriefingDeps): Promise<DayForecast | null> {
+  const { weatherLocation, deadline, target } = deps;
+  if (!weatherLocation) return null;
+
+  const budget = deadline.budgetFor(WEATHER_MAX_MS);
+  if (budget < MIN_WEATHER_MS) {
+    console.warn(JSON.stringify({ event: 'briefing_weather_skipped', reason: 'sin presupuesto' }));
+    return null;
+  }
+
+  try {
+    return await createWeatherProvider().today(weatherLocation, target.timezone, {
+      timeoutMs: budget,
+    });
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'briefing_weather_failed',
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return null;
+  }
+}
+
+/**
  * Composes the briefing text: appointments, then overdue, today's and urgent undated tasks.
  *
  * @param tasks - Pending tasks (alerts excluded), ordered by due date and priority.
@@ -173,6 +223,7 @@ async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] 
  * @param timezone - The user's IANA time zone.
  * @param now - The tick's current time.
  * @param [birthdays=[]] - Birthdays falling today or tomorrow, from `loadBirthdays`.
+ * @param [forecast=null] - Today's weather, or null when it is off or failed.
  * @return The plain-text message ready to send.
  */
 export function buildBriefingText(
@@ -181,6 +232,7 @@ export function buildBriefingText(
   timezone: string,
   now: Date,
   birthdays: BirthdayToday[] = [],
+  forecast: DayForecast | null = null,
 ): string {
   const endOfDay = endOfLocalDay(now, timezone).getTime();
 
@@ -232,6 +284,7 @@ export function buildBriefingText(
   const tomorrows = birthdays.filter((birthday) => birthday.date !== todayDate);
   if (todays.length > 0) blocks.push(birthdayLine('Hoy', todays));
   if (tomorrows.length > 0) blocks.push(birthdayLine('Mañana', tomorrows));
+  if (forecast) blocks.push(forecastSentence(forecast));
 
   if (nothingAtAll) {
     // With no calendar there is no way to promise an empty day: what can be said is

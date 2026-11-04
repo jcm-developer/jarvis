@@ -114,14 +114,20 @@ At the user's **local** `BRIEFING_HOUR` (8), computed with `Intl` on every tick
 - **A 3-hour window**: with 8 it goes out on the 8, 9 or 10 o'clock tick, so a missed tick is
   recovered and a "good morning" never lands at midnight.
 - **Contents**: today's and tomorrow's birthdays from the people register, first
-  ([people.md](people.md)); the day's timed appointments, all-day ones in their own list, overdue
+  ([people.md](people.md)); one weather sentence when `WEATHER_LATITUDE` and `WEATHER_LONGITUDE`
+  are set ("Día nublado, de 9 a 17 grados, con un 70 % de probabilidad de lluvia.", rain only
+  from 30 %); the day's timed appointments, all-day ones in their own list, overdue
   tasks, tasks due today with their time, high-priority tasks with no date. Undated, unprioritised tasks stay
   out: this is the day, not the inventory. Only `kind = 'task'` (alerts arrive by themselves).
   Up to 25 tasks and 20 events.
 - **The whole local day, not from `now`**: a briefing sent at 10 still names the 09:00 meeting.
 - **A private appointment is "una cita privada"**: the shared permission returns no title and
   nothing here may invent one.
-- **Google is read last and its failure costs only its section** (cap 6 s, skipped below 3 s):
+- **The weather is read last of all and costs only its line**: Open-Meteo, keyless, capped at
+  3 s and skipped below 1.5 s of budget; off, slow or failing, the briefing goes out without it
+  (`briefing_weather_skipped`, `briefing_weather_failed`). The sentence is composed in code
+  (`src/lib/forecast.ts`), never by the model.
+- **Google is read before the weather and its failure costs only its section** (cap 6 s, skipped below 3 s):
   the briefing goes out with the tasks and a line saying the calendar could not be read. This
   includes a deployment with no calendar configured, which gets that line every day.
 

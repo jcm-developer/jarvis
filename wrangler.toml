@@ -111,6 +111,11 @@ EVENT_ALERT_MINUTES = "15"
 DAY_START_HOUR = "9"
 DAY_END_HOUR = "21"
 
+# Weather in the morning briefing (Open-Meteo, no key). Both coordinates, or it is off:
+# a briefing with someone else's weather is worse than none. Example for Madrid:
+# WEATHER_LATITUDE = "40.4168"
+# WEATHER_LONGITUDE = "-3.7038"
+
 # Voice note transcription.
 # "openai" accepts Telegram's OGG/Opus without conversion and is more accurate in
 # Spanish. Free alternative, inside Cloudflare:

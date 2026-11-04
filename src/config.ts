@@ -2,6 +2,7 @@ import { isProviderName, type ProviderName } from './llm';
 import { isSttProviderName, type SttProviderName } from './stt';
 import { isTtsProviderName, type TtsProviderName } from './tts';
 import type { Env } from './types';
+import type { WeatherLocation } from './weather/provider';
 
 /** The validated, typed configuration every request works from. */
 export interface Config {
@@ -58,6 +59,12 @@ export interface Config {
    */
   dayStartHour: number;
   dayEndHour: number;
+  /**
+   * Where the morning briefing's weather is for, or null when it is off. Coordinates and
+   * not a place name: there is no places register yet (phase 29), and geocoding a name on
+   * every briefing would be a second call that can fail for the same line.
+   */
+  weatherLocation: WeatherLocation | null;
 }
 
 const DEFAULT_MODELS: Record<ProviderName, string> = {
@@ -171,6 +178,7 @@ export function loadConfig(env: Env): Config {
     eventAlertMinutes: parseMinutes(env.EVENT_ALERT_MINUTES, 15),
     dayStartHour: sensibleDay ? dayStartHour : 9,
     dayEndHour: sensibleDay ? dayEndHour : 21,
+    weatherLocation: parseLocation(env.WEATHER_LATITUDE, env.WEATHER_LONGITUDE),
   };
 }
 
@@ -206,6 +214,27 @@ function parseHour(raw: string | undefined, fallback: number, max = 23): number 
 function parseMinutes(raw: string | undefined, fallback: number, max = 120): number {
   const parsed = Number.parseInt(raw ?? '', 10);
   return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= max ? parsed : fallback;
+}
+
+/**
+ * Parses a pair of coordinates, or returns null when either is missing or out of range.
+ *
+ * Off rather than a default place: a briefing with someone else's weather is worse than
+ * one without weather.
+ *
+ * @param rawLatitude - The latitude as written, if set.
+ * @param rawLongitude - The longitude as written, if set.
+ * @return The location, or null.
+ */
+function parseLocation(
+  rawLatitude: string | undefined,
+  rawLongitude: string | undefined,
+): WeatherLocation | null {
+  const latitude = Number.parseFloat(rawLatitude ?? '');
+  const longitude = Number.parseFloat(rawLongitude ?? '');
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  return { latitude, longitude };
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {

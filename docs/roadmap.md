@@ -26,10 +26,10 @@ Closing a phase updates this table, the owning domain doc and the README status 
 | **15** | Postponing an alert from the alert itself | ✅ Done | [domains/tasks.md](domains/tasks.md) |
 | **16** | Tasks and alerts that repeat | ✅ Done | [domains/tasks.md](domains/tasks.md) |
 | **17** | Deferred jobs: the link inbox | ✅ Done | [domains/jobs.md](domains/jobs.md) |
-| **18** | Weather and travel time inside the alerts | ⬜ Pending | below |
+| **18** | Weather and travel time inside the alerts | 🟡 Weather done, travel time pending | below |
 | **19** | Markets: a watchlist, not a ticker | ⬜ Pending | below |
 | **20** | Web search, split in two | ✅ Done | [domains/search.md](domains/search.md) |
-| **21** | Expenses in a spreadsheet | ⬜ Pending | below |
+| **21** | Expenses in a spreadsheet | ❌ Dropped | below |
 | **22** | Fichaje: scheduled punches and the state of the day | ❌ Removed | [decisions.md](decisions.md) D14 |
 | **23** | Imputación de horas into the day's projects | ❌ Dropped with 22 | below |
 | **24** | The reading log: books read and recommendations | ✅ Done | [domains/books.md](domains/books.md) |
@@ -67,7 +67,9 @@ No new domain and no tool: it improves the message that already arrives every da
 events carry `location`, so the heads-up can go from "you have an appointment in 15 minutes" to
 "leave at 9:35, it is 22 minutes with traffic".
 
-- **Weather belongs in the briefing and in `what_now`, not in a tool.** Open-Meteo needs no key.
+- **Weather: done in the briefing** ([domains/cron.md](domains/cron.md)), from coordinates in
+  `WEATHER_LATITUDE` and `WEATHER_LONGITUDE` until places exist. `what_now` does not carry it yet.
+- **Travel time: pending**, waiting on phase 29 for where "from" is and on a routing provider.
 - **Both degrade to today's message.** No location, no coordinates, provider down or slow: the
   alert goes out as now. An alert late because a traffic API was thinking is strictly worse.
 - **Decide first where "from" is** when there is no previous event. Phase 29 answers it.
@@ -89,14 +91,6 @@ in one batched request, gated to market hours with `src/lib/localtime.ts`.
   Finnhub) are fallbacks; FX from the ECB via Frankfurter, crypto from CoinGecko. Check which is
   primary the day it gets written.
 
-### Phase 21: expenses in a spreadsheet
-
-"Cuarenta en la cena" in a voice note becomes a row in a Google Sheet. `src/calendar/google-auth.ts`
-already signs service-account JWTs, so the cost is one endpoint (`values.append`) against a sheet
-shared with the service account, plus a monthly summary from the cron. A sheet instead of an
-`expenses` table because the sheet is the report, and the user can pivot it without teaching
-Jarvis anything.
-
 ### Phase 11: audio replies on Telegram (dropped)
 
 Dropped on 2026-11-04 at the user's request: even when he talks to Jarvis by voice note, reading
@@ -104,6 +98,13 @@ the answer is more comfortable than listening to it. Spoken replies stay on the 
 ([domains/voice-channel.md](domains/voice-channel.md)), where there is nothing to read. If it ever
 comes back, the decisions were: Opus so Telegram shows a voice note, the text always alongside,
 and the audio only with whatever budget is left at the end of the turn.
+
+### Phase 21: expenses in a spreadsheet (dropped)
+
+Dropped on 2026-11-04: he keeps his expenses in his own spreadsheet and does not want Jarvis in
+between. The design, if it ever returns: one `values.append` against a Google Sheet shared with
+the service account `src/calendar/google-auth.ts` already signs for, and a monthly summary from
+the cron.
 
 ### Phase 23: imputación de horas (dropped with 22)
 
