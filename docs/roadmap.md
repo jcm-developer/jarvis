@@ -35,7 +35,7 @@ Closing a phase updates this table, the owning domain doc and the README status 
 | **24** | The reading log: books read and recommendations | ✅ Done | [domains/books.md](domains/books.md) |
 | **25** | The voice channel: a web page you talk to | ✅ Done | [domains/voice-channel.md](domains/voice-channel.md) |
 | **26** | The project register: what he is building, with its links | ✅ Done | [domains/projects.md](domains/projects.md) |
-| **27** | People: who he talks about, and where they fit | ⬜ Pending | below |
+| **27** | People: who he talks about, and where they fit | ✅ Done | [domains/people.md](domains/people.md) |
 | **28** | The weekly routine: what a normal week looks like | ⬜ Pending | below |
 | **29** | Places: home, the office, and the address of each | ⬜ Pending | below |
 | **30** | A decision log hanging off the projects | ⬜ Pending | below |
@@ -113,17 +113,6 @@ scrapes the day's table into a cache (a login plus a scrape does not fit in a tu
 the cache, the confirmation goes through `src/tools/pending.ts`, and the submit becomes a job
 ([domains/jobs.md](domains/jobs.md)). The stored date is the one the site reports after submitting
 (a full day rolls over), and hours go in as digits with a comma, never "3h".
-
-### Phase 27: people
-
-Names appear in every domain and nowhere in the schema. Today they live as loose `memories` rows,
-which stops working at fifteen people because the memory injection is capped at 30 rows.
-
-- **A domain of its own**: name, relation, one line of context, optional birthday. The birthday
-  earns the table: it is the only field the cron can act on.
-- **Injected like the projects** (name and relation; notes behind `list_people`).
-- **What it must not fake:** "you have not talked to X in three months". Nothing knows that.
-- **When more than one person fits, none is chosen**: guessing creates a duplicate row.
 
 ### Phase 28: the weekly routine
 

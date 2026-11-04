@@ -13,6 +13,12 @@ export interface ProjectFact {
   description: string | null;
 }
 
+/** One line of the people index: a name and who they are to him. */
+export interface PersonFact {
+  name: string;
+  relation: string | null;
+}
+
 /** Everything the system prompt is built from: stable flags first, volatile data after. */
 export interface SystemPromptInput {
   timezone: string;
@@ -27,6 +33,11 @@ export interface SystemPromptInput {
    * notes stay behind `list_projects`: those are asked for, this is assumed.
    */
   projects?: ProjectFact[];
+  /**
+   * The people in his life, name and relation (phase 27). Injected for the same reason as
+   * the projects; notes and birthdays stay behind `list_people`.
+   */
+  people?: PersonFact[];
   /**
    * Whether the configured model reads images.
    *
@@ -89,6 +100,7 @@ export interface SystemPromptInput {
  * @param input.now - The current instant.
  * @param [input.memories=[]] - Long-term memories to inject.
  * @param [input.projects=[]] - Active projects to inject, name and one line each.
+ * @param [input.people=[]] - People to inject, name and relation each.
  * @param [input.canSeeImages=false] - Whether the model reads images.
  * @param [input.eventAlertMinutes=0] - Notice the cron gives before appointments; 0 is off.
  * @param [input.canSearchWeb=false] - Whether a search provider is configured.
@@ -100,6 +112,7 @@ export function buildSystemPrompt({
   now,
   memories = [],
   projects = [],
+  people = [],
   canSeeImages = false,
   eventAlertMinutes = 0,
   canSearchWeb = false,
@@ -173,7 +186,7 @@ export function buildSystemPrompt({
     // reminders it had never scheduled.
     'Lo que puedes hacer: gestionar sus tareas, gestionar las citas de su calendario,',
     'llevar la cuenta de los libros que lee y recomendarle otros,',
-    'llevar el registro de sus proyectos con sus enlaces,',
+    'llevar el registro de sus proyectos con sus enlaces y de las personas de su vida,',
     'buscar en lo que habéis hablado antes, también lo que ya no ves,',
     canSearchWeb
       ? 'recordar datos suyos y buscar en internet, con las herramientas que tienes.'
@@ -338,8 +351,8 @@ export function buildSystemPrompt({
     '- Antes de crear una tarea, mira el historial: si ya la creaste en esta',
     '  conversación, no la repitas. Que el usuario vuelva a mencionarla no significa',
     '  que quiera otra igual.',
-    '- Cuando el usuario cuente algo duradero sobre él (su trabajo, sus preferencias,',
-    '  personas de su entorno), guárdalo con remember sin que tenga que pedírtelo.',
+    '- Cuando el usuario cuente algo duradero sobre él (su trabajo, sus preferencias),',
+    '  guárdalo con remember sin que tenga que pedírtelo.',
     '- Tras usar una herramienta, cuéntaselo en una frase como se lo diría una persona',
     '  ("Apuntado, el jueves 6 a las 10:00 tienes el dentista"), no como un registro',
     '  ("He creado el evento Dentista"). Ni ids ni JSON.',
@@ -397,6 +410,22 @@ export function buildSystemPrompt({
     '  guárdalo con save_project sin que te lo pida, igual que con remember.',
     '- Cuando lo termine o lo aparque, cámbiale el status; no lo borres. Borrar es solo',
     '  para lo que se apuntó mal.',
+    '',
+    // Phase 27. The failure to prevent is the same as with projects (a second row for
+    // someone who already exists), plus one of its own: a model inventing how long it has
+    // been since he saw someone. Nothing records that, so the prompt says so.
+    'Personas:',
+    '- Las de su vida te llegan más abajo con quién es cada una. Úsalo con naturalidad:',
+    '  no le preguntes quién es alguien que ya está ahí, ni le recites su relación.',
+    '- Cuando mencione a alguien con un dato que sirva para más adelante (quién es, a qué',
+    '  se dedica, su cumpleaños), guárdalo con save_person sin que te lo pida. Las',
+    '  personas van ahí, no en remember.',
+    '- Si save_person te dice que encaja con varias, o que ya hay alguien con ese nombre',
+    '  y otra relación, pregúntale de quién habla. No elijas tú: crearías un duplicado o',
+    '  le cambiarías la relación a quien no es.',
+    '- Para notas o cumpleaños, llama a list_people. Un cumpleaños sin año se guarda sin',
+    '  año: no te lo inventes.',
+    '- No sabes cuándo habló o vio a nadie por última vez. No lo digas ni lo supongas.',
   ];
 
   // Photos are the capture route: a letter, a poster, a receipt, a whiteboard. The rules
@@ -480,6 +509,19 @@ export function buildSystemPrompt({
         return `- ${project.name}: ${line.length > 160 ? `${line.slice(0, 157)}...` : line}`;
       }),
       '(Los parados y los terminados, sus enlaces y sus notas: list_projects.)',
+    );
+  }
+
+  // Same place and same reason as the projects: who the names he uses belong to. Name
+  // and relation only, about six tokens a person; notes and birthdays are a tool call away.
+  if (people.length > 0) {
+    sections.push(
+      '',
+      'Personas de su vida:',
+      ...people.map((person) =>
+        person.relation ? `- ${person.name}: ${person.relation}` : `- ${person.name}`,
+      ),
+      '(Notas y cumpleaños: list_people.)',
     );
   }
 

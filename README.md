@@ -4,7 +4,7 @@ A personal assistant you talk to over Telegram, or out loud from a web page. It 
 Cloudflare Workers (free plan) with Supabase as the database, and an LLM agent that decides which
 tools to run.
 
-**Status: phase 31.** See [docs/roadmap.md](docs/roadmap.md) for what is done and what comes next.
+**Status: phase 27 (people) is the latest done.** See [docs/roadmap.md](docs/roadmap.md) for what is done and what comes next.
 
 The bot speaks Spanish: everything it says, the system prompt and the tool descriptions are
 Spanish on purpose. Code and docs are in English.

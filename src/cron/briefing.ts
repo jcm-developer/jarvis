@@ -11,11 +11,14 @@ import {
   formatDay,
   formatLongDate,
   localNow,
+  localTomorrow,
   startOfLocalDay,
 } from '../lib/localtime';
-import { clock, lowerFirst, sentenceOrList } from '../lib/prose';
+import { clock, joinSpanish, lowerFirst, sentenceOrList } from '../lib/prose';
 import type { TelegramClient } from '../telegram/client';
 import { MIN_CALENDAR_MS } from '../tools/calendar';
+import type { BirthdayToday } from '../tools/people';
+import { loadBirthdays } from '../tools/people';
 import type { Env } from '../types';
 
 /**
@@ -97,7 +100,14 @@ export async function sendBriefingIfDue(deps: BriefingDeps): Promise<boolean> {
   // instead of the whole message.
   const events = await todaysEvents(deps);
 
-  const text = buildBriefingText(tasks, events, target.timezone, now);
+  // Today's and tomorrow's: tomorrow is what leaves time to buy a present. It never
+  // throws, so a missing people table costs this line and nothing else.
+  const birthdays = await loadBirthdays(db, target.userId, [
+    local.date,
+    localTomorrow(now, target.timezone),
+  ]);
+
+  const text = buildBriefingText(tasks, events, target.timezone, now, birthdays);
   await telegram.sendMessage(target.chatId, text);
 
   // The marker is written after sending: if Telegram fails, the next tick retries while
@@ -162,6 +172,7 @@ async function todaysEvents(deps: BriefingDeps): Promise<CalendarEventSummary[] 
  * @param events - Today's appointments, or null when the calendar could not be read.
  * @param timezone - The user's IANA time zone.
  * @param now - The tick's current time.
+ * @param [birthdays=[]] - Birthdays falling today or tomorrow, from `loadBirthdays`.
  * @return The plain-text message ready to send.
  */
 export function buildBriefingText(
@@ -169,6 +180,7 @@ export function buildBriefingText(
   events: CalendarEventSummary[] | null,
   timezone: string,
   now: Date,
+  birthdays: BirthdayToday[] = [],
 ): string {
   const endOfDay = endOfLocalDay(now, timezone).getTime();
 
@@ -209,6 +221,17 @@ export function buildBriefingText(
   const blocks: string[] = [
     `${greeting(localNow(now, timezone).hour)}. Hoy es ${formatLongDate(now, timezone)}.`,
   ];
+
+  // Right after the greeting: it is the line of the day most worth not missing.
+  const todayDate = localNow(now, timezone).date;
+  const birthdayLine = (when: string, people: BirthdayToday[]) =>
+    `${when} es el cumpleaños de ${joinSpanish(
+      people.map((person) => (person.age ? `${person.name} (cumple ${person.age})` : person.name)),
+    )}.`;
+  const todays = birthdays.filter((birthday) => birthday.date === todayDate);
+  const tomorrows = birthdays.filter((birthday) => birthday.date !== todayDate);
+  if (todays.length > 0) blocks.push(birthdayLine('Hoy', todays));
+  if (tomorrows.length > 0) blocks.push(birthdayLine('Mañana', tomorrows));
 
   if (nothingAtAll) {
     // With no calendar there is no way to promise an empty day: what can be said is

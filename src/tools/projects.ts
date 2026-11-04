@@ -1,5 +1,6 @@
 import type { Db } from '../db/client';
 import type { ProjectLink, ProjectRow } from '../db/types';
+import { findByName } from '../lib/name-match';
 import { EMPTY_SEARCH_NOTE, MAX_SEARCHED_ROWS, matchesQuery, parseQuery } from '../lib/text-match';
 import type { ToolContext, ToolDefinition, ToolResult } from './types';
 import { ToolValidationError, optionalInt, optionalString, requireString } from './types';
@@ -291,13 +292,9 @@ export const deleteProject: ToolDefinition = {
 /**
  * Finds the project a name refers to, when there is one.
  *
- * Names are compared normalised and BY WORDS, not by character containment the way book
- * titles are: a project called "Jarvis" gets mentioned as "el Jarvis", so what has to
- * match is one token set containing the other. By characters, "web" would match "la web
- * de Codegenia" and also every other project with "web" in the name.
- *
- * When more than one fits, none is returned. A wrong guess here is not a wrong answer,
- * it is a second row for a project that already exists, with half the links in each.
+ * By words, not by character containment the way book titles are: a project called
+ * "Jarvis" gets mentioned as "el Jarvis", while "web" must not match every project with
+ * "web" in its name. See `findByName` in src/lib/name-match.ts.
  *
  * @param name - The name as the model sent it.
  * @param ctx - The tool context, for the user and the database.
@@ -308,53 +305,14 @@ async function findProject(
   name: string,
   ctx: ToolContext,
 ): Promise<{ project: ProjectRow | null; ambiguous: ProjectRow[] }> {
-  const wanted = tokenize(name);
-  if (wanted.length === 0) return { project: null, ambiguous: [] };
-
   const projects = await ctx.db.select<ProjectRow>('projects', {
     columns: 'id,name,links',
     filters: { user_id: `eq.${ctx.userId}` },
     order: 'updated_at.desc',
     limit: 100,
   });
-
-  const partial: ProjectRow[] = [];
-  for (const candidate of projects) {
-    const other = tokenize(candidate.name);
-    if (other.length === 0) continue;
-    if (other.join(' ') === wanted.join(' ')) return { project: candidate, ambiguous: [] };
-    if (contains(wanted, other) || contains(other, wanted)) partial.push(candidate);
-  }
-
-  const only = partial[0];
-  if (partial.length === 1 && only) return { project: only, ambiguous: [] };
-  if (partial.length > 1) return { project: null, ambiguous: partial };
-  return { project: null, ambiguous: [] };
-}
-
-/**
- * Checks whether every meaningful word of `inner` is in `outer`.
- *
- * Words of one or two letters do not count towards a match ("la", "de", "el") because on
- * their own they are what turns "la web" and "el de la tienda" into the same project.
- *
- * @param inner - The words that must all be present.
- * @param outer - The words to look them up in.
- * @return True when `inner` has meaningful words and all of them are in `outer`.
- */
-function contains(inner: string[], outer: string[]): boolean {
-  const meaningful = inner.filter((word) => word.length > 2);
-  if (meaningful.length === 0) return false;
-  return meaningful.every((word) => outer.includes(word));
-}
-
-function tokenize(value: string): string[] {
-  return value
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 0);
+  const { match, ambiguous } = findByName(name, projects);
+  return { project: match, ambiguous };
 }
 
 /**

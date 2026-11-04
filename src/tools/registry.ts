@@ -5,6 +5,7 @@ import { deleteBook, listBooks, logBook } from './books';
 import { searchHistory } from './history';
 import { createEvent, deleteEvent, listEvents, updateEvent } from './calendar';
 import { recall, remember } from './memory';
+import { deletePerson, listPeople, savePerson } from './people';
 import { deleteProject, listProjects, saveProject } from './projects';
 import { readUrl, searchWeb } from './search';
 import { sendToTelegram } from './telegram';
@@ -41,6 +42,9 @@ export const TOOLS: ToolDefinition[] = [
   saveProject,
   listProjects,
   deleteProject,
+  savePerson,
+  listPeople,
+  deletePerson,
   sendToTelegram,
 ];
 

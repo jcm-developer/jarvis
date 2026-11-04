@@ -11,6 +11,7 @@ task list.
 | File | Role |
 |---|---|
 | `src/tools/projects.ts` | `save_project`, `list_projects`, `delete_project`, `findProject`, `mergeLinks`, `loadActiveProjects` |
+| `src/lib/name-match.ts` | `findByName`, the word-based match `findProject` uses |
 | `src/prompts/system.ts` | Injects the active projects |
 
 ## Data
@@ -42,8 +43,9 @@ done), `links` jsonb `[{label, url}]`, `notes`.
   the hostname.
 - **An invented url is the worst thing this table can hold**: anything that is not http(s) is
   rejected, and the prompt says a url not returned by `list_projects` does not exist.
-- **Names match by words, not characters**: "el Jarvis" finds "Jarvis", but "web" alone does not
-  match every project containing "web". Words of one or two letters do not count.
+- **Names match by words, not characters** (`findByName` in `src/lib/name-match.ts`, shared with
+  people): "el Jarvis" finds "Jarvis", but "web" alone does not match every project containing
+  "web". Words of one or two letters do not count.
 - **When more than one project fits, none is chosen**: the candidates go back and the model asks.
   Guessing creates a second copy with half the links in each.
 - **A finished project is not deleted**: `status: done` drops it from the injected index and keeps it
@@ -56,5 +58,5 @@ web?"); a single link cannot be removed, only corrected by label or dropped with
 
 ## Related
 
-[memory.md](memory.md), [books.md](books.md), [roadmap.md](../roadmap.md) (phases 27-30 reuse this
-pattern).
+[memory.md](memory.md), [books.md](books.md), [people.md](people.md) (phase 27, the first to reuse
+this pattern), [roadmap.md](../roadmap.md) (phases 28-30).

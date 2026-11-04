@@ -17,15 +17,19 @@ is how schema changes are applied.
 | `jobs` | Deferred work | `kind` (only `read_url`), `payload` jsonb, `state` pending/running/done/dead, `attempts`, `run_after` (also the backoff), `started_at`, `last_error` ([domains/jobs.md](domains/jobs.md)) |
 | `books` | Reading log | `status` read/reading/pending/abandoned; `rating` 1-5; `topics` and `notes` written by the model ([domains/books.md](domains/books.md)) |
 | `projects` | Project register | `status` active/paused/done/idea; `links` jsonb `[{label, url}]`; `description`, `notes` ([domains/projects.md](domains/projects.md)) |
+| `people` | People register | `name`, `relation`, `notes`; `birthday_month` and `birthday_day` (both or neither, checked), `birth_year` optional ([domains/people.md](domains/people.md)) |
 | `tool_call_logs` | Audit trail of every tool call (and snooze presses) | `tool_name`, `arguments`, `result`, `success`, `error`, `duration_ms`; `conversation_id` set null on delete. Read by the weekly review ([domains/cron.md](domains/cron.md)) |
 
 All user-owned tables cascade on `users` delete. Indexes: `messages (conversation_id,
 created_at desc)`, `tasks (user_id, status, due_at)` and `(user_id, status, remind_at)`,
 `jobs (state, run_after)`, `books (user_id, status, rating desc nulls last)`,
-`projects (user_id, status, updated_at desc)`, `tool_call_logs (created_at desc)`.
+`projects (user_id, status, updated_at desc)`, `people (user_id, updated_at desc)` and
+`(user_id, birthday_month, birthday_day)`, `tool_call_logs (created_at desc)`.
 
 A `touch_updated_at` trigger maintains `updated_at` on `conversations`, `memories`, `tasks`,
-`books` and `jobs`. `projects.updated_at` is set by the code (`src/tools/projects.ts`).
+`books` and `jobs`. `projects.updated_at` and `people.updated_at` are set by the code
+(`src/tools/projects.ts`, `src/tools/people.ts`): touching a row when it is mentioned is what
+orders the injected indexes.
 
 RLS is enabled on every table. It hardens the database should the anon key ever leak; the
 Worker bypasses it as `service_role`. A new table adds its line to the RLS block at the end of

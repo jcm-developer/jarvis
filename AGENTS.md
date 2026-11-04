@@ -93,6 +93,7 @@ when the area changes.
 | [past.md](docs/domains/past.md) | Asking about the past: loose matching, periods, last/next/pattern, `search_history` |
 | [books.md](docs/domains/books.md) | The reading log and recommendations |
 | [projects.md](docs/domains/projects.md) | The project register injected into the prompt |
+| [people.md](docs/domains/people.md) | The people register, its injected index and birthdays in the briefing |
 | [inputs.md](docs/domains/inputs.md) | Voice notes (STT) and photos (vision) arriving over Telegram |
 | [voice-channel.md](docs/domains/voice-channel.md) | The web voice page, TTS, `send_to_telegram` |
 

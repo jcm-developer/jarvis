@@ -241,6 +241,34 @@ create table if not exists projects (
 create index if not exists projects_user_status_idx
   on projects (user_id, status, updated_at desc);
 
+-- Domain: people (phase 27) ---------------------------------------------------
+-- Who the people he talks about are, so "comida con Marta" has a Marta behind it. Before
+-- this they were loose `memories` rows, and the memory injection is capped at 30 rows.
+--
+-- The birthday is month and day, with the year optional: it is said without a year far
+-- more often than with one, and a `date` column would make the model invent one. The
+-- birthday is the only field the cron acts on (the briefing names it).
+--
+-- No unique constraint on the name, same reason as `projects`: matching is done in the
+-- handler by words (src/lib/name-match.ts), which a raw-text unique could not do.
+create table if not exists people (
+  id              uuid primary key default gen_random_uuid(),
+  user_id         uuid not null references users(id) on delete cascade,
+  name            text not null,
+  relation        text,
+  notes           text,
+  birthday_month  smallint check (birthday_month between 1 and 12),
+  birthday_day    smallint check (birthday_day between 1 and 31),
+  birth_year      smallint,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  check ((birthday_month is null) = (birthday_day is null))
+);
+-- The injected index: most recently touched first.
+create index if not exists people_user_updated_idx on people (user_id, updated_at desc);
+-- The briefing's lookup: whose birthday is on a given day.
+create index if not exists people_birthday_idx on people (user_id, birthday_month, birthday_day);
+
 -- Observability --------------------------------------------------------------
 -- Without this, understanding why the agent did something odd is impossible.
 create table if not exists tool_call_logs (
@@ -298,3 +326,4 @@ alter table jobs           enable row level security;
 alter table tool_call_logs enable row level security;
 -- Missed when the table was added in phase 26; idempotent, so re-running the file fixes it.
 alter table projects       enable row level security;
+alter table people         enable row level security;

@@ -13,6 +13,7 @@ import { LLMError } from './llm/provider';
 import { buildSystemPrompt } from './prompts/system';
 import { searchConfigured } from './search';
 import { loadMemories } from './tools/memory';
+import { loadPeople } from './tools/people';
 import { loadActiveProjects } from './tools/projects';
 import type { PendingAction } from './tools/pending';
 import { savePending } from './tools/pending';
@@ -97,13 +98,16 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
 
   const identity = await resolveIdentity(env, db, input.from, input.chatId, config.defaultTimezone);
   // Two independent queries: in parallel they cost whatever the slower one costs.
-  const [history, memories, projects] = await Promise.all([
+  const [history, memories, projects, people] = await Promise.all([
     loadHistory(db, identity.conversationId, config.historyWindow),
     loadMemories(db, identity.userId),
     // Third query, and it is worth one: what it loads goes into every message, so
     // fetching it on demand would mean a round trip the model has to decide to spend,
     // for the thing it is least likely to know it needs (phase 26).
     loadActiveProjects(db, identity.userId),
+    // And a fourth, for the same reason as the projects: a name comes up in the middle of
+    // something else (phase 27). It never throws, so a missing table costs only this.
+    loadPeople(db, identity.userId),
   ]);
 
   const toolCtx: ToolContext = {
@@ -153,6 +157,7 @@ export async function runAgent(input: AgentInput, deps: AgentDeps): Promise<Agen
           name: project.name,
           description: project.description,
         })),
+        people: people.map((person) => ({ name: person.name, relation: person.relation })),
         // Asked of the provider that is going to answer, not of the config: the list of
         // limits must not promise what this model cannot do, and with a text-only one the
         // prompt has to keep saying it cannot see photos.
@@ -534,7 +539,13 @@ function describeStored(data: unknown): string | null {
   if (typeof data !== 'object' || data === null) return null;
   const row = data as Record<string, unknown>;
 
-  const title = typeof row['title'] === 'string' ? row['title'] : null;
+  // Tasks, events and books carry a `title`; projects and people a `name`.
+  const title =
+    typeof row['title'] === 'string'
+      ? row['title']
+      : typeof row['name'] === 'string'
+        ? row['name']
+        : null;
   if (title === null) {
     // remember() returns key and value, no title.
     const key = typeof row['key'] === 'string' ? row['key'] : null;

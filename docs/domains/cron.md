@@ -113,8 +113,9 @@ At the user's **local** `BRIEFING_HOUR` (8), computed with `Intl` on every tick
 - **Once a day**: KV marker `briefing:<userId>:<localDate>` (48 h TTL), written after sending.
 - **A 3-hour window**: with 8 it goes out on the 8, 9 or 10 o'clock tick, so a missed tick is
   recovered and a "good morning" never lands at midnight.
-- **Contents**: the day's timed appointments, all-day ones in their own list, overdue tasks, tasks
-  due today with their time, high-priority tasks with no date. Undated, unprioritised tasks stay
+- **Contents**: today's and tomorrow's birthdays from the people register, first
+  ([people.md](people.md)); the day's timed appointments, all-day ones in their own list, overdue
+  tasks, tasks due today with their time, high-priority tasks with no date. Undated, unprioritised tasks stay
   out: this is the day, not the inventory. Only `kind = 'task'` (alerts arrive by themselves).
   Up to 25 tasks and 20 events.
 - **The whole local day, not from `now`**: a briefing sent at 10 still names the 09:00 meeting.

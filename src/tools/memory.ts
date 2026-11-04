@@ -13,7 +13,8 @@ export const remember: ToolDefinition = {
   name: 'remember',
   description:
     'Guarda un dato duradero sobre el usuario: su trabajo, sus preferencias, ' +
-    'nombres de personas de su entorno, cómo le gusta que le respondas. Úsala ' +
+    'cómo le gusta que le respondas. Las personas de su entorno no van aquí: van con ' +
+    'save_person. Úsala ' +
     'cuando cuente algo que convenga recordar en futuras conversaciones, sin ' +
     'que tenga que pedírtelo. No la uses para cosas puntuales o del momento.',
   parameters: {

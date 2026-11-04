@@ -42,8 +42,8 @@ What lies beyond the window is reachable with `search_history` ([past.md](past.m
 
 - The injection is capped at 30 rows by recency: the day it fills, facts drop out of context
   silently. The prompt also discards `updated_at`, so an old fact reads as current. Both are in
-  [roadmap.md](../roadmap.md) (ideas), and phase 27 (people) exists partly because people would fill
-  the cap.
+  [roadmap.md](../roadmap.md) (ideas). People no longer go here: they have their own register
+  ([people.md](people.md)), and `remember`'s description sends them to `save_person`.
 
 ## Related
 

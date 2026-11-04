@@ -90,6 +90,8 @@ Every file under `src/` appears here (enforced by `npm run check:docs`).
 | `src/lib/events.ts` | `timedEvents`, `eventLabel` for cron messages |
 | `src/lib/prose.ts` | `sentenceOrList`, `joinSpanish`, `lowerFirst`, `clock`: cron messages as sentences |
 | `src/lib/slots.ts` | Interval arithmetic: `overlaps`, `mergeIntervals`, `freeGaps` |
+| `src/lib/name-match.ts` | `findByName`: the row a name refers to, by words; ambiguity returns candidates |
+| `src/lib/birthdays.ts` | `parseBirthday`, `birthdaysOn` (29 Feb on the 28th), `ageTurning` |
 | `src/lib/text-match.ts` | Loose, accent-insensitive name matching; `EMPTY_SEARCH_NOTE` |
 | `src/telegram/guard.ts` | Secret header, `extractActor`, whitelist, KV dedupe |
 | `src/telegram/client.ts` | Hand-written Bot API client (send, typing, callbacks, getFile, download) |
@@ -139,6 +141,7 @@ Every file under `src/` appears here (enforced by `npm run check:docs`).
 | `src/tools/history.ts` | `search_history` |
 | `src/tools/books.ts` | Reading-log tools |
 | `src/tools/projects.ts` | Project tools, `loadActiveProjects` |
+| `src/tools/people.ts` | People tools, `loadPeople`, `loadBirthdays` |
 | `src/tools/search.ts` | `search_web`, `read_url` |
 | `src/tools/telegram.ts` | `send_to_telegram` |
 | `src/tools/snooze.ts` | Snooze buttons: callback format, parse, apply, log |
@@ -293,6 +296,9 @@ type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 | `save_project` | [projects](domains/projects.md) | No | Yes | always |
 | `list_projects` | [projects](domains/projects.md) | No | No | always |
 | `delete_project` | [projects](domains/projects.md) | **Yes** | Yes | always |
+| `save_person` | [people](domains/people.md) | No | Yes | always |
+| `list_people` | [people](domains/people.md) | No | No | always |
+| `delete_person` | [people](domains/people.md) | **Yes** | Yes | always |
 | `send_to_telegram` | [voice-channel](domains/voice-channel.md) | No | No | voice channel and `TELEGRAM_BOT_TOKEN` set |
 
 Not a tool: the snooze buttons on alerts ([domains/tasks.md](domains/tasks.md)). On a photo turn,
@@ -320,7 +326,7 @@ the tool descriptions (those are the schemas). Its order is not cosmetic:
    sentence case, not shouted in capitals. The stable part ends with a short "read it back before
    sending" echo of the voice, right before the model writes.
 4. **The volatile part, last**: memories (30), active projects (12, one line each cut at 160
-   characters), then the temporal context (Spanish date, ISO instant with offset, today, tomorrow,
+   characters), people (40, name and relation), then the temporal context (Spanish date, ISO instant with offset, today, tomorrow,
    zone). The provider caches the common prefix and bills it at a fraction; the time changes every
    minute, so placed first it would invalidate the whole prompt on every message, and the load is
    ~97% input tokens.

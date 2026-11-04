@@ -118,6 +118,23 @@ export interface ProjectRow {
   updated_at: string;
 }
 
+/** A person in his life (phase 27; see docs/domains/people.md). */
+export interface PersonRow {
+  id: string;
+  user_id: string;
+  name: string;
+  /** How he relates to them, in a few words: "pareja", "jefe", "amigo del colegio". */
+  relation: string | null;
+  notes: string | null;
+  /** Month 1-12 and day 1-31, both set or both null. */
+  birthday_month: number | null;
+  birthday_day: number | null;
+  /** Only when he said it; it is what turns a birthday into "cumple 40". */
+  birth_year: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
 /**
  * A history row. `tool_calls` stores the provider's structure verbatim, so the model's
  * context can be rebuilt without transforming it.
